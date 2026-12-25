@@ -64,8 +64,13 @@ export function room(f, p, name = 'Комната', build = true) {
         !f.walls.some((w) =>
           [a, b].every((v) => dist(w.a, v) < 0.001 || dist(w.b, v) < 0.001),
         )
-      )
-        f.walls.push(wall(a, b));
+      ) {
+        const w = wall(a, b);
+        w.cut = [0, 1].some(
+          (i) => a[i] === b[i] && a[i] === Math.max(...p.map((v) => v[i])),
+        );
+        f.walls.push(w);
+      }
     });
   return r;
 }
@@ -191,3 +196,17 @@ export function sample() {
   ].map((v) => item(...v));
   return { name: 'Квартира на Неве', floors: [f], i: 0, id: id() };
 }
+goods.push({
+  k: 'round',
+  name: 'Журнальный стол М015',
+  sku: '80710580',
+  w: 0.4,
+  d: 0.4,
+  h: 0.56,
+  price: 4999,
+  date: '26.12.2026 · Москва',
+  store: 'Hoff',
+  color: '#f9f8f6',
+  url: 'https://hoff.ru/catalog/gostinaya/mebel_dlya_gostinykh/zhurnalnye_stoliki/zhurnalnyy_stol_m015_id10729294/?articul=80710580',
+  img: 'https://hoff.ru/upload/iblock/122/ov13xtw352fqyip0mln2p0ikzuvblq30.jpg',
+});

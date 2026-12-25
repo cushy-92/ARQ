@@ -359,7 +359,10 @@ function ui() {
   $('#side').innerHTML =
     '<div class="stack">' +
     (flat
-      ? btn('snap', 'Magnet', 'Привязка', '', on(snap))
+      ? btn('snap', 'Magnet', 'Привязка', '', on(snap)) +
+        (f.cloud?.length
+          ? btn('trace', 'ScanLine', 'Проекция скана', '', on(f.trace))
+          : '')
       : btn('light', 'Sun', 'Освещение', '', on(light)) +
         (walk
           ? ''
@@ -614,7 +617,7 @@ function show() {
       B('load', 'Upload', 'Выбрать файлы', 'Выбрать файлы', 'primary') +
       '<p>ARQ, RoomPlan JSON, GLB, GLTF с файлами .bin, OBJ, PLY, USDZ. До 40 МБ. Создаётся новый проект.</p><h3>Для геометрии без разметки</h3><label>Вертикальная ось<select id="axis"><option>Y</option><option>Z</option></select></label>' +
       field('factor', 'Метров в единице модели', 1) +
-      '<p>Приближённый контур по точкам. Проверьте масштаб и высоту. Окна и двери переносятся из разметки RoomPlan. Для iPhone используйте внешний сканер с экспортом RoomPlan.</p>';
+      '<p>По точкам строится габаритный прямоугольник. В сетках ищем вертикальные плоскости внутри него. Проверьте масштаб и высоту. Окна и двери переносятся из разметки RoomPlan. Для iPhone используйте внешний сканер с экспортом RoomPlan.</p>';
   }
   if (panel === 'budget') {
     title = 'Смета';
@@ -943,6 +946,13 @@ function draw() {
         : '') +
       '</g>';
   }
+  if (f.trace && f.cloud?.length)
+    s +=
+      '<path pointer-events="none" fill="none" stroke="#2863cf" opacity=".65" stroke-width="' +
+      Math.max(0.018, u * 1.6) +
+      '" d="' +
+      f.cloud.map(([x, y]) => 'M' + x + ',' + y + 'h.022').join('') +
+      '"/>';
   plan.innerHTML = s + labels;
 }
 function coords(e) {
@@ -973,8 +983,22 @@ function select(key) {
   panel = sel ? 'properties' : '';
   render();
 }
+const touches = new Map();
+let pinch;
 plan.onpointerdown = (e) => {
   plan.setPointerCapture(e.pointerId);
+  if (e.pointerType === 'touch' && ['select', 'pan'].includes(tool)) {
+    touches.set(e.pointerId, [e.clientX, e.clientY]);
+    if (touches.size === 2) {
+      if (drag?.moved && (drag.o || drag.k)) {
+        remember(drag.old);
+        save();
+      }
+      drag = null;
+      pinch = { zoom, d: dist(...touches.values()) };
+      return;
+    }
+  }
   let p = coords(e),
     key = e.target.closest('[data-id]')?.dataset.id,
     k = e.target.closest('[data-handle]')?.dataset.handle;
@@ -1053,6 +1077,21 @@ plan.onpointerdown = (e) => {
   });
 };
 plan.onpointermove = (e) => {
+  if (touches.has(e.pointerId))
+    touches.set(e.pointerId, [e.clientX, e.clientY]);
+  if (pinch && touches.size === 2) {
+    setZoom(
+      Math.min(
+        7,
+        Math.max(
+          0.18,
+          (pinch.zoom * dist(...touches.values())) / Math.max(1, pinch.d),
+        ),
+      ),
+    );
+    draw();
+    return;
+  }
   if (!drag) {
     if (draft.length) {
       cursor = snapped(coords(e));
@@ -1078,7 +1117,9 @@ plan.onpointermove = (e) => {
   }
   draw();
 };
-plan.onpointerup = plan.onpointercancel = () => {
+plan.onpointerup = plan.onpointercancel = (e) => {
+  touches.delete(e.pointerId);
+  if (touches.size < 2) pinch = null;
   if (!drag) return;
   let d = drag;
   drag = null;
@@ -1147,7 +1188,7 @@ view.onpointermove = (e) => {
         d.frame = requestAnimationFrame(() => {
           d.frame = 0;
           if (move3 === d) {
-            three.build(f, mode, sel, false, light);
+            three.slide(d.o);
             three.freeze(true);
           }
         });
@@ -1204,6 +1245,11 @@ function act(a) {
   if (a === 'fit') return render(true);
   if (a === 'light') {
     light = !light;
+    return render();
+  }
+  if (a === 'trace') {
+    f.trace = !f.trace;
+    save();
     return render();
   }
   if (a === 'snap') {
@@ -1400,6 +1446,13 @@ aside.onchange = (e) => {
     }
     v = +v;
   } else if (!v.trim()) return show();
+  if (
+    k === 'height' &&
+    f.walls.some((w) => w.holes.some((q) => q.s + q.h > v))
+  ) {
+    toast('Сначала уменьшите высоту проёмов');
+    return show();
+  }
   if (o && host(o)) {
     let w = host(o),
       l = dist(w.a, w.b),
@@ -1446,7 +1499,7 @@ file.onchange = async () => {
     if (files.reduce((s, f) => s + f.size, 0) > 40e6)
       throw Error('Размер превышает 40 МБ');
     toast('Разбор файла…');
-    let { read, offers } = await import('./reader.js');
+    let { read, offers } = await import('./reader.js?v=2');
     if (file.dataset.kind === 'feed') {
       let rows = offers(await files[0].text());
       localStorage.arqFeed = JSON.stringify(rows);

@@ -29,6 +29,10 @@ function validate(p) {
   );
   for (let f of p.floors) {
     let ids = new Set();
+    if (f.cloud)
+      check(
+        Array.isArray(f.cloud) && f.cloud.length <= 16000 && f.cloud.every(pt),
+      );
     function key(o) {
       check(
         typeof o.id === 'string' && /^[\w-]+$/.test(o.id) && !ids.has(o.id),
@@ -85,6 +89,7 @@ function validate(p) {
   return p;
 }
 function apple(data, f) {
+  let first = f.walls.length;
   let walls = data.walls;
   check(walls?.length && walls.length < 1000, 'Нет стен RoomPlan');
   function info(o) {
@@ -120,8 +125,8 @@ function apple(data, f) {
         n = nearest(f, p);
       if (n.d < 0.4) hole(n.w, k, n.t, w, h, Math.max(0, y - base));
     }
-  let left = f.walls.slice(1),
-    pts = [f.walls[0].a, f.walls[0].b];
+  let left = f.walls.slice(first + 1),
+    pts = [f.walls[first].a, f.walls[first].b];
   while (left.length) {
     let end = pts.at(-1),
       v = left.find((w) => Math.min(dist(w.a, end), dist(w.b, end)) < 0.2);
@@ -249,9 +254,19 @@ export async function read(files, axis, factor) {
       }
     });
     outline(pts, f);
+    // Keep a bounded, local projection for checking the inferred walls.
+    let cells = new Set(),
+      step = Math.max(1, Math.floor(pts.length / 16000));
+    for (let i = 0; i < pts.length; i += step)
+      cells.add(pts[i].map((v) => Math.round(v * 40) / 40).join(','));
+    f.cloud = [...cells].slice(0, 16000).map((s) => s.split(',').map(Number));
+    f.trace = f.cloud.length > 10;
     f.h = hi - lo > 1.5 && hi - lo < 12 ? hi - lo : 2.8;
+    partitions(root, f, factor, axis);
     message =
-      'Габаритный прямоугольник · высота ' +
+      'Прямоугольник · внутренних стен ' +
+      (f.walls.length - 4) +
+      ' · высота ' +
       f.h.toFixed(2) +
       ' м' +
       (f.h !== hi - lo ? ' по умолчанию' : ' по крайним точкам') +
@@ -321,4 +336,85 @@ export function offers(text) {
   }
   check(rows.length, 'Нет подходящих товаров с габаритами и ценой RUB');
   return rows;
+}
+// Look for long, near-vertical interior faces in indexed or triangle-soup meshes.
+// Group projected triangles by normal and offset, then join contiguous spans.
+function partitions(root, f, factor, axis) {
+  const groups = new Map(),
+    vertices = [new Vector3(), new Vector3(), new Vector3()];
+  let remaining = 400000;
+  root.traverse((o) => {
+    if (!o.isMesh || !o.geometry.attributes.position) return;
+    const g = o.geometry,
+      attr = g.attributes.position;
+    for (
+      let i = 0;
+      i + 2 < (g.index || attr).count && remaining > 0;
+      i += 3, remaining--
+    ) {
+      for (let j = 0; j < 3; j++) {
+        let v = vertices[j]
+          .fromBufferAttribute(attr, g.index ? g.index.getX(i + j) : i + j)
+          .applyMatrix4(o.matrixWorld)
+          .multiplyScalar(factor);
+        if (axis === 'Z') v.set(v.x, v.z, -v.y);
+      }
+      let [a, b, c] = vertices;
+      let nx = (b.y - a.y) * (c.z - a.z) - (b.z - a.z) * (c.y - a.y),
+        ny = (b.z - a.z) * (c.x - a.x) - (b.x - a.x) * (c.z - a.z),
+        nz = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+      let size = Math.hypot(nx, nz);
+      if (size < 0.0005 || Math.abs(ny) > 0.045 * size) continue;
+      let t = Math.round((Math.atan2(nz, nx) * 90) / Math.PI);
+      t = ((((t % 90) + 90) % 90) * Math.PI) / 90;
+      let x = Math.cos(t),
+        z = Math.sin(t),
+        d =
+          Math.round(((a.x + b.x + c.x) * x + (a.z + b.z + c.z) * z) / 0.15) *
+          0.05;
+      let key = t + '_' + d;
+      if (!groups.has(key)) groups.set(key, { x, z, d, spans: [] });
+      let span = vertices.map((v) => v.z * x - v.x * z);
+      groups
+        .get(key)
+        .spans.push([
+          Math.min(...span),
+          Math.max(...span),
+          Math.min(a.y, b.y, c.y),
+          Math.max(a.y, b.y, c.y),
+          size / 2,
+        ]);
+    }
+  });
+  let candidates = [];
+  for (let { x, z, d, spans } of groups.values()) {
+    let joined = [];
+    for (let s of spans.sort((a, b) => a[0] - b[0])) {
+      let q = joined.at(-1);
+      if (!q || s[0] > q[1] + 0.12) joined.push(s);
+      else {
+        q[1] = Math.max(q[1], s[1]);
+        q[2] = Math.min(q[2], s[2]);
+        q[3] = Math.max(q[3], s[3]);
+        q[4] += s[4];
+      }
+    }
+    for (let [a, b, lo, hi, size] of joined) {
+      if (b - a < 0.7 || hi - lo < 0.76 * f.h || size < 0.42 * f.h * (b - a))
+        continue;
+      let point = (u) => [x * d - z * u, z * d + x * u];
+      candidates.push([point(a), point(b), size]);
+    }
+  }
+  for (let [a, b] of candidates.sort((a, b) => b[2] - a[2]).slice(0, 120)) {
+    if (
+      [0.2, 0.5, 0.8].every(
+        (t) =>
+          nearest(f, [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])]).d <
+          0.21,
+      )
+    )
+      continue;
+    f.walls.push(wall(a, b, 0.12));
+  }
 }

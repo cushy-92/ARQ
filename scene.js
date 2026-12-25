@@ -170,17 +170,29 @@ function furniture(g, o) {
     }
     F('#f7efe0', 0, 0.59, 0.395, 1.95, 0.26, 1.39);
     F('#f4e9d8', 0, 0.71, -0.18, 1.94, 0.18, 0.3);
-    for (let i = 0; i < 15; i++)
-      F(
-        '#777762',
-        0,
-        0.73 + Math.sin(i * 1.3) * 0.016,
-        0.46 + i * 0.032,
-        1.98,
-        0.081,
-        0.099,
-        0.04,
+    const geo = new T.PlaneGeometry(2.48, 0.61, 80, 30),
+      pos = geo.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      let x = pos.getX(i),
+        z = pos.getY(i),
+        drop = Math.max(0, Math.abs(x) - 0.915);
+      let fold =
+        0.018 * Math.sin(z * 30 + x * 2) +
+        0.012 * Math.cos(z * 51 + x * 4) +
+        0.007 * Math.cos(x * 17 + z * 28);
+      pos.setXYZ(i,
+        Math.sign(x) *
+          (Math.min(Math.abs(x), 0.915) +
+            0.107 * (1 - Math.exp(-drop * 15)) +
+            fold * drop),
+        0.758 + fold - drop * 0.98,
+        0.69 + z + 0.052 * Math.sin(x * 3),
       );
+    }
+    geo.computeVertexNormals();
+    const wool = material('#767b62', 'fabric');
+    wool.side = T.DoubleSide;
+    mesh(g, geo, wool, 0, 0, 0, 1, 1, 1);
   } else if (k === 'rug') {
     B(c, 0, 0.012, 0, 3, 0.024, 2.3, 0.01, 'fabric');
     for (let a of pair)
@@ -206,6 +218,10 @@ function furniture(g, o) {
     legs(0.18, 0.18, 0.43, 0.035);
     B(c, 0, 0.45, 0, 0.49, 0.09, 0.48, 0.045);
     B(c, 0, 0.68, -0.215, 0.495, 0.3, 0.06, 0.03).rotation.x = -0.14;
+  } else if (o.sku === '80710580') {
+    C(c, 0, 0.549, 0, 0.4, 0.022);
+    C(c, 0, 0.006, 0, 0.32, 0.012);
+    for (let z of [-0.045, 0.045]) C(c, 0.128, 0.274, z, 0.019, 0.53);
   } else if (k === 'round' && o.sku) {
     let shape = new T.Shape();
     shape.moveTo(-0.18, -0.21);
@@ -352,6 +368,7 @@ export function engine(el, zoomed) {
     ctrl = new OrbitControls(cam, R.domElement),
     sun = new T.DirectionalLight('#fff0db', 1.84),
     group = new T.Group(),
+    perspective = new T.PerspectiveCamera(36, 1, 0.025, 500),
     active = cam,
     base = 1,
     b,
@@ -379,7 +396,14 @@ export function engine(el, zoomed) {
       });
   }
   ctrl.addEventListener('change', () => {
-    zoomed(cam.zoom);
+    zoomed(
+      mode === 'render'
+        ? (1.21 * base) /
+            (2 *
+              Math.tan(pi / 10) *
+              perspective.position.distanceTo(ctrl.target))
+        : cam.zoom,
+    );
     draw();
   });
   function resize() {
@@ -400,6 +424,8 @@ export function engine(el, zoomed) {
       right: (base * ar) / 2,
     });
     cam.updateProjectionMatrix();
+    perspective.aspect = ar;
+    perspective.updateProjectionMatrix();
     walk.aspect = ar;
     walk.updateProjectionMatrix();
     draw();
@@ -409,13 +435,21 @@ export function engine(el, zoomed) {
     ctrl.target.set(b.x, 1.03, b.y);
     cam.position.copy(ctrl.target).add(new V(10, 18, 18));
     cam.zoom = 1;
+    resize();
+    if (mode === 'render')
+      perspective.position
+        .copy(ctrl.target)
+        .add(
+          new V(10, 21, 16).setLength((1.21 * base) / (2 * Math.tan(pi / 10))),
+        );
     ctrl.update();
     resize();
   }
   function build(f, m, sel, reset, light) {
     seed = 81;
     mode = m;
-    active = m === 'walk' ? walk : cam;
+    active = m === 'walk' ? walk : m === 'render' ? perspective : cam;
+    ctrl.object = m === 'render' ? perspective : cam;
     ctrl.enabled = m !== 'walk';
     group.traverse((o) => {
       if (o.geometry && ![unit, cylinder, sphere].includes(o.geometry))
@@ -438,7 +472,14 @@ export function engine(el, zoomed) {
     sun.shadow.camera.updateProjectionMatrix();
     if (reset) fit();
     if (m === 'walk' && reset) {
-      walk.position.set(b.x, 1.6, b.y + 1.6);
+      let start = f.rooms[0]?.p || [[b.x, b.y]];
+      let xs = start.map((v) => v[0]),
+        ys = start.map((v) => v[1]);
+      walk.position.set(
+        Math.min(...xs) * 0.36 + Math.max(...xs) * 0.64,
+        Math.min(1.6, f.h * 0.88),
+        Math.min(...ys) * 0.16 + Math.max(...ys) * 0.84,
+      );
       walk.rotation.set(-0.12, 0, 0, 'YXZ');
     }
     if (m !== 'walk') {
@@ -504,6 +545,8 @@ export function engine(el, zoomed) {
         u = Math.min(h, u);
         if (u > l && b > a) {
           box(g, w.color, (a + b) / 2, (l + u) / 2, 0, b - a, u - l, w.t);
+          if (l === 0 && h > 0.4)
+            box(g, '#e1d8ca', (a + b) / 2, 0.045, 0, b - a, 0.09, w.t + 0.024);
           if (u === h)
             box(g, '#c4bcb0', (a + b) / 2, u + 0.002, 0, b - a, 0.004, w.t);
         }
@@ -561,6 +604,7 @@ export function engine(el, zoomed) {
         sh.rotation.y = g.rotation.y;
         sh.position.set(o.x, o.k === 'rug' ? 0.005 : 0.033, o.y);
         shade(sh, 0, 0, 0, o.w, o.d);
+        sh.userData.shadowOf = o.id;
         group.add(sh);
       }
       if (sel === o.id) group.add(new T.BoxHelper(g, 0x3563ff));
@@ -580,6 +624,14 @@ export function engine(el, zoomed) {
     return r;
   }
   return {
+    slide(o) {
+      for (let g of group.children)
+        if (g.userData.id === o.id || g.userData.shadowOf === o.id) {
+          g.position.x = o.x;
+          g.position.z = o.y;
+        }
+      draw();
+    },
     floorPoint(e) {
       let p = ray(e).ray.intersectPlane(
         new T.Plane(new V(0, 1, 0), 0),
@@ -597,6 +649,15 @@ export function engine(el, zoomed) {
     build,
     fit,
     zoom(v) {
+      if (mode === 'render') {
+        perspective.position
+          .sub(ctrl.target)
+          .setLength((1.21 * base) / (2 * Math.tan(pi / 10) * v))
+          .add(ctrl.target);
+        ctrl.update();
+        draw();
+        return;
+      }
       cam.zoom = v;
       cam.updateProjectionMatrix();
       zoomed(v);

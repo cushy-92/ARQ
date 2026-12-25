@@ -1,7 +1,7 @@
 from playwright.sync_api import sync_playwright
-import sys
+import sys,os
 a=sync_playwright().start()
-b=a.chromium.launch(executable_path='/tmp/chromium',args=['--no-sandbox','--no-proxy-server','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader'])
+b=a.chromium.launch(executable_path=os.getenv('CHROMIUM'),args=['--no-sandbox','--no-proxy-server','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader'])
 p=b.new_page(viewport=dict(width=1280,height=820))
 p.on('pageerror',lambda e: print(e,e.stack))
 p.on('console',lambda e: print(e.text[:180]) if e.type=='error' else None)
@@ -21,6 +21,7 @@ assert len(state()['walls'])==4
 click('doors','Дверь')
 w=p.locator('#plan g[data-id]').nth(1).bounding_box()
 p.mouse.click(w['x']+w['width']/2,w['y']+w['height']-12)
+assert len(state()['walls'][0]['holes'])==1
 print('Door',state()['walls'][0]['holes'])
 click('catalog','add-sofa','rotate','copy')
 assert len(state()['items'])==2
@@ -36,7 +37,7 @@ d.value.save_as('/tmp/check.arq')
 def load(name,txt):
  click('import')
  p.locator('#file').set_input_files(dict(name=name,mimeType='application/octet-stream',buffer=txt))
- p.wait_for_timeout(650)
+ p.wait_for_function("document.querySelector('#toast').textContent!=='Разбор файла…'")
  print(name,p.locator('#toast').text_content(),len(state()['walls']))
 def surface(x,y,w,h):return dict(transform=[1,0,0,0,0,1,0,0,0,0,1,0,x,y,0,1],dimensions=[w,h,0])
 load('scan.json',json.dumps(dict(walls=[surface(0,1.5,6,3)],windows=[surface(0,1.6,2,1.3)])).encode())

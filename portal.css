@@ -1043,3 +1043,147 @@ header .homeLogo strong {
     z-index: 5;
   }
 }
+.findBar,
+.matchLine,
+.queryBox {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+.findBar {
+  margin: 28px 0 15px;
+}
+.findBar .filters {
+  margin: 0 auto 0 0;
+}
+#portal .queryBox {
+  position: relative;
+  min-width: 0;
+  width: min(34vw, 385px);
+}
+.queryBox svg {
+  position: absolute;
+  left: 1px;
+  pointer-events: none;
+}
+#portal #productQuery {
+  padding-left: 27px;
+  font-size: 16px;
+  width: 100%;
+}
+#portal #maxWidth {
+  width: 152px;
+  font-size: 16px;
+}
+.matchLine {
+  justify-content: space-between;
+  font-size: 13px;
+  margin: 0 0 21px;
+  color: #625b50;
+}
+#portal .resetFind {
+  font-size: 13px;
+  border-bottom: 1px solid;
+}
+#portal .tones p {
+  margin: 18px 0 4px;
+  font-size: 14px;
+}
+#portal .tones button {
+  width: 42px;
+  height: 44px;
+  display: inline-grid;
+  place-items: center;
+}
+.tones button:after {
+  content: '';
+  height: 29px;
+  width: 29px;
+  border-radius: 50%;
+  background: var(--tone);
+  border: 1px solid #0001;
+}
+.tones button[aria-pressed='true']:after {
+  outline: 1px solid;
+  outline-offset: 3px;
+}
+#portal .source,
+#portal .sourceLink {
+  font-size: 14px;
+  line-height: 1.55;
+  color: inherit;
+}
+#portal dialog:has(.turntable) {
+  padding: 0;
+}
+#portal dialog:has(.turntable) h2 {
+  margin: 0;
+  padding: 30px 48px 23px 24px;
+  line-height: 1;
+}
+#portal dialog:has(.turntable) > :is(p, h3, .tones, .sourceLink) {
+  margin-left: 24px;
+  margin-right: 24px;
+}
+#portal dialog:has(.turntable) > button:not(.dismiss) {
+  width: calc(100% - 48px);
+  margin-left: 24px;
+}
+#portal dialog:has(.turntable) > button:last-child {
+  margin-bottom: 24px;
+}
+@media (min-width: 900px) {
+  #portal dialog[open]:has(.turntable) {
+    width: min(1080px, 93vw);
+    display: block;
+    padding-left: min(55vw, 640px);
+    min-height: min(65vh, 650px);
+    position: fixed;
+    overflow: auto;
+  }
+  #portal dialog .turntable {
+    position: absolute;
+    inset: 0 auto 0 0;
+    height: 100%;
+    width: min(55vw, 640px);
+  }
+}
+@media (max-width: 850px) {
+  .findBar {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 12px;
+    margin: 16px 0;
+  }
+  .findBar .filters {
+    grid-column: span 2;
+  }
+  #portal .queryBox,
+  #portal #maxWidth {
+    width: 100%;
+    min-width: 0;
+  }
+}
+.sizeBox {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border-bottom: 1px solid #a69e8f;
+  font-size: 14px;
+}
+.sizeBox:focus-within {
+  border-color: var(--ink);
+}
+#portal #maxWidth {
+  width: 53px;
+  text-align: center;
+  border: 0;
+}
+#portal #maxWidth::-webkit-inner-spin-button {
+  appearance: none;
+}
+@media (max-width: 850px) {
+  #portal #maxWidth {
+    width: 40px;
+  }
+}

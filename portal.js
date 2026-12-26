@@ -63,7 +63,49 @@ let slide = 0,
   screen = 'home',
   register = preference('arq.hasProfile') !== '1',
   studio,
-  group = 0;
+  group = 0,
+  query = '',
+  maxWidth = '';
+function refine() {
+  const words = (v) => v.toLowerCase().replaceAll('ё', 'е').trim();
+  const terms = words(query).split(/\s+/);
+  let count = 0;
+  for (const el of root.querySelectorAll('.product')) {
+    el.hidden =
+      (maxWidth !== '' && +el.dataset.width > Number(maxWidth)) ||
+      !terms.every((t) => words(el.dataset.match).includes(t));
+    if (!el.hidden) count++;
+  }
+  root.querySelector('.noResults').hidden = count > 0;
+  root.querySelector('.matches').textContent = 'Найдено · ' + count;
+}
+function bindSearch() {
+  const input = root.querySelector('#productQuery'),
+    width = root.querySelector('#maxWidth');
+  if (!input) return;
+  input.value = query;
+  width.value = maxWidth;
+  input.oninput = width.oninput = () => {
+    query = input.value;
+    maxWidth = width.value;
+    refine();
+  };
+  root.querySelector('.resetFind').onclick = () => {
+    input.value = width.value = '';
+    input.oninput();
+    input.focus();
+  };
+  refine();
+}
+const tones = [
+  ['Исходный', ''],
+  ['Лён', '#eee3cf'],
+  ['Шалфей', '#84907c'],
+  ['Терракота', '#b16445'],
+  ['Какао', '#735443'],
+  ['Графит', '#41444a'],
+];
+
 const button = (a, html, cls = '', title = '') =>
   '<button type="button" class="' +
   cls +
@@ -169,6 +211,10 @@ const pages = [
   ['favorites', 'Избранное', Heart],
 ];
 function dashboard(page = 'home') {
+  if (page !== screen) {
+    query = maxWidth = '';
+    group = 0;
+  }
   screen = page;
   document.body.classList.remove('editing');
   const a = account,
@@ -255,23 +301,29 @@ function dashboard(page = 'home') {
       title +
       '</h1>' +
       (page === 'catalog'
-        ? '<div class="filters">' +
+        ? '<div class="findBar"><div class="filters">' +
           ['Все', 'Модели ARQ', 'Магазины']
             .map((t, i) =>
               button('filter:' + i, t, i === group ? 'chosen' : ''),
             )
             .join('') +
-          '</div>'
+          '</div><div class="queryBox">' +
+          ico(Search, 18) +
+          '<input type="search" id="productQuery" aria-label="Поиск по каталогу" placeholder="Поиск" title="Название, магазин или артикул"></div><div class="sizeBox"><span>Ширина до</span><input id="maxWidth" aria-label="Максимальная ширина в сантиметрах" type="number" min="0" inputmode="numeric" placeholder="∞"><span>см</span></div></div><div class="matchLine"><span class="matches" aria-live="polite"></span><button class="resetFind">Сбросить поиск</button></div><p class="noResults" hidden>Ничего не найдено. Измените запрос или увеличьте допустимую ширину.</p>'
         : '') +
       '<div class="cards goods">' +
       filtered
         .map(
           (o) =>
-            '<div class="product">' +
+            '<div class="product" data-width="' +
+            (o.w * 100).toFixed(3) +
+            '" data-match="' +
+            esc([o.name, o.store, o.sku].join(' ')) +
+            '">' +
             button(
               'pick:' + o.i,
               '<div class="preview"><img loading="lazy" src="' +
-                (o.sku ? esc(o.img) : 'assets/' + o.k + '.webp?v=6') +
+                (o.sku ? esc(o.img) : 'assets/' + o.k + '.webp?v=7') +
                 '" alt="' +
                 esc(o.name) +
                 '"></div><b>' +
@@ -304,6 +356,7 @@ function dashboard(page = 'home') {
       button('migrate', 'Скопировать в профиль', 'solid') +
       '</div>';
   root.innerHTML = `<div class="shell ${home ? 'front' : ''}"><div class="bar">${button('home', logo, 'brand')}<div class="links">${pages.map(([key, t, i]) => button(key, ico(i, 19) + t, screen === key ? 'current' : '')).join('')}</div>${button('profile', esc(a.name.slice(0, 1).toUpperCase()), 'avatar', 'Мой профиль')}</div><div class="inner">${content}</div></div><dialog></dialog>`;
+  bindSearch();
   root.scrollTop = 0;
 }
 function dialog(title, html) {
@@ -319,7 +372,7 @@ function dialog(title, html) {
 let pending;
 async function enter(p, action, product) {
   try {
-    studio ??= await import('./studio.js?v=6');
+    studio ??= await import('./studio.js?v=7');
   } catch {
     alert(
       'Не удалось загрузить редактор. Проверьте подключение и обновите страницу.',
@@ -401,7 +454,11 @@ root.onclick = async (e) => {
     }
     return;
   }
-  if (a === 'logout') return logout().catch((e) => alert(e.message));
+  if (a === 'logout') {
+    group = 0;
+    query = maxWidth = '';
+    return logout().catch((e) => alert(e.message));
+  }
   if (a === 'dismiss') return root.querySelector('dialog').close();
   if (a === 'filter') {
     group = i;
@@ -421,6 +478,51 @@ root.onclick = async (e) => {
     let k = Object.keys(library)[i];
     pending = k ? { k } : goods[i - Object.keys(library).length];
     const product = k ? item(k, 0, 0) : pending;
+    const palette = [
+      'bed',
+      'modular',
+      'rug',
+      'cab',
+      'sofa',
+      'daybed',
+      'lounge',
+      'seat',
+      'tv',
+      'kitchen',
+      'fridge',
+      'lamp',
+      'lantern',
+      'desk',
+    ].includes(k);
+    const options = palette
+      ? '<div class="tones"><p>Оттенок · <span>Исходный</span></p>' +
+        tones
+          .map(
+            ([name, color], idx) =>
+              '<button aria-label="' +
+              name +
+              '" aria-pressed="' +
+              (idx === 0) +
+              '" style="--tone:' +
+              (color || product.color) +
+              '"></button>',
+          )
+          .join('') +
+        '</div>'
+      : '';
+    const details = product.sku
+      ? '<p class="source">' +
+        esc(product.store) +
+        ' · арт. ' +
+        esc(product.sku) +
+        '<br>' +
+        product.price.toLocaleString('ru-RU') +
+        ' ₽ · ' +
+        esc(product.date) +
+        '<br>Наличие не проверено</p><a class="sourceLink" href="' +
+        esc(product.url) +
+        '" target="_blank" rel="noopener noreferrer">Карточка магазина ↗</a>'
+      : '';
     dialog(
       esc(product.name),
       '<div class="turntable">Загрузка 3D…</div><p class="measure">' +
@@ -429,17 +531,34 @@ root.onclick = async (e) => {
           .join(' × ') +
         ' см · ' +
         (k ? 'Модель ARQ' : 'Приближённая модель') +
-        '</p><h3>Добавить в проект</h3>' +
+        '</p>' +
+        options +
+        details +
+        '<h3>Добавить в проект</h3>' +
         account.projects
           .map((p, n) => button('place:' + n, ico(Folder) + esc(p.name)))
           .join('') +
         button('furnish', ico(Plus) + 'Новая комната 5 × 4 м', 'solid'),
     );
     const host = root.querySelector('.turntable');
+    const swatches = root.querySelectorAll('.tones button');
+    let tint;
+    swatches.forEach(
+      (sw, j) =>
+        (sw.onclick = () => {
+          const [name, color] = tones[j];
+          pending.color = color || library[k][4];
+          root.querySelector('.tones span').textContent = name;
+          swatches.forEach((el) => el.setAttribute('aria-pressed', el === sw));
+          tint?.(pending.color);
+        }),
+    );
     try {
-      const mod = await import('./studio.js?v=6');
-      if (host.isConnected && host.closest('dialog').open)
-        await mod.inspectModel(host, product);
+      const mod = await import('./studio.js?v=7');
+      if (host.isConnected && host.closest('dialog').open) {
+        tint = await mod.inspectModel(host, product);
+        if (host.isConnected && pending?.color) tint?.(pending.color);
+      }
     } catch {
       host.textContent = 'Не удалось открыть 3D';
     }
@@ -482,7 +601,7 @@ root.onclick = async (e) => {
       f.items = f.items.filter((o) => o.x < 5.7);
     }
     if (a === 'furnish') {
-      const { room } = await import('./studio.js?v=6');
+      const { room } = await import('./studio.js?v=7');
       p.name = 'Новая комната';
       p.floors = [floor()];
       room(p.floors[0], [

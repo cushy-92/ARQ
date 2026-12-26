@@ -128,6 +128,38 @@ function shade(g, x, y, z, w, d) {
   o.castShadow = false;
 }
 
+function canTint(k, mat) {
+  return k !== 'lounge' || mat.name.endsWith('_pillow');
+}
+// Keep the baked grain and seams but neutralize the original leather dye.
+function recolor(shader) {
+  shader.fragmentShader = shader.fragmentShader.replace(
+    '#include <map_fragment>',
+    T.ShaderChunk.map_fragment.replace(
+      'diffuseColor *= sampledDiffuseColor;',
+      `
+    float luma = dot(sampledDiffuseColor.rgb,vec3(.2126,.7152,.0722));
+    float relief = clamp(pow(luma * ARQ_GAIN, .62), .025, 1.65);
+    diffuseColor *= vec4(vec3(relief),sampledDiffuseColor.a);
+  `,
+    ),
+  );
+}
+function applyTint(mat, k, color) {
+  if (color === library[k][4]) {
+    if (k === 'sofa' || k === 'seat') mat.color.setRGB(3.1, 2.4, 1.9);
+    return;
+  }
+  mat.color.set(color);
+  if (['sofa', 'seat', 'daybed', 'lounge'].includes(k)) {
+    mat.defines = {
+      ...mat.defines,
+      ARQ_GAIN: { sofa: '24.0', seat: '7.0', daybed: '2.0', lounge: '2.0' }[k],
+    };
+    mat.onBeforeCompile = recolor;
+    mat.needsUpdate = true;
+  }
+}
 const originals = {
   sofa: 'sofa_02',
   seat: 'dining_chair_02',
@@ -162,14 +194,12 @@ export async function furnish(g, o) {
       if (v.isMesh) {
         v.castShadow = v.receiveShadow = true;
         v.geometry.userData.shared = true;
-        if (k === 'sofa' || k === 'seat') {
+        if (
+          canTint(k, v.material) &&
+          (k === 'sofa' || k === 'seat' || o.color !== library[k][4])
+        ) {
           v.material = v.material.clone();
-          v.material.color.setRGB(3.1, 2.4, 1.9);
-          v.material.userData.tinted = true;
-        }
-        if (o.color !== library[k][4]) {
-          v.material = v.material.clone();
-          v.material.color.set(o.color);
+          applyTint(v.material, k, o.color);
           v.material.userData.tinted = true;
         }
       }
@@ -361,32 +391,62 @@ function furniture(g, o) {
       0.066,
       0.032,
     ).rotation.set(-0.38, 0.04, 0.045);
-    cushion('#f7efe0', 0, 0.59, 0.444, 1.95, 0.26, 1.31, 0.112);
-    cushion('#e5d7c6', 0, 0.721, -0.075, 1.984, 0.17, 0.353, 0.078, 0.032);
-    const geo = new T.PlaneGeometry(2.48, 0.61, 80, 30),
-      pos = geo.attributes.position;
-    for (let i = 0; i < pos.count; i++) {
-      let x = pos.getX(i),
-        z = pos.getY(i),
-        drop = Math.max(0, Math.abs(x) - 0.915);
-      let fold =
-        0.018 * Math.sin(z * 30 + x * 2) +
-        0.012 * Math.cos(z * 51 + x * 4) +
-        0.007 * Math.cos(x * 17 + z * 28);
-      pos.setXYZ(
-        i,
-        Math.sign(x) *
-          (Math.min(Math.abs(x), 0.915) +
-            0.107 * (1 - Math.exp(-drop * 15)) +
-            fold * drop),
-        0.797 + fold - drop * 0.98,
-        0.7 + z + 0.052 * Math.sin(x * 3),
-      );
+    // Map fabric length over the mattress edge, retaining arc length at the bend.
+    const wrap = (u, start, radius) => {
+      const t = Math.max(0, u - start),
+        a = Math.min(pi / 2, t / radius);
+      return [
+        Math.min(u, start) + radius * Math.sin(a),
+        radius * (1 - Math.cos(a)) + Math.max(0, t - (radius * pi) / 2),
+      ];
+    };
+    function linen(throwLayer) {
+      const geo = new T.PlaneGeometry(1, 1, 92, throwLayer ? 36 : 68),
+        pos = geo.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        const u = pos.getX(i),
+          v = pos.getY(i),
+          x = u * (throwLayer ? 2.83 : 2.66),
+          z = throwLayer
+            ? 0.57 + v * 0.62 + 0.078 * Math.sin(x * 2.7) + x * 0.045
+            : 0.54 + v * 1.52;
+        const [width, side] = wrap(
+            Math.abs(x),
+            0.822,
+            throwLayer ? 0.209 : 0.165,
+          ),
+          [depth, foot] = wrap(z, 0.89, 0.169);
+        const crease =
+          0.011 * Math.sin(16 * x + 4 * z) +
+          0.008 * Math.cos(23 * z - 7 * x) +
+          0.005 * Math.sin(32 * x + 3 * Math.sin(z * 6));
+        const hem = Math.abs(v) > 0.47 ? 0.006 : 0;
+        const fold = throwLayer
+          ? 0.035 +
+            0.018 * Math.sin(z * 37 + x * 3) +
+            0.011 * Math.cos(z * 54 - x * 5) +
+            hem
+          : 0.065 *
+            Math.exp(
+              -Math.pow((z + 0.058 + 0.025 * Math.sin(x * 6)) / 0.095, 2),
+            );
+        const drop = Math.hypot(side, foot);
+        const pleat =
+          0.019 * Math.sin(z * 28 + x * 2) + 0.012 * Math.sin(z * 53 + x);
+        pos.setXYZ(
+          i,
+          Math.sign(x) * (width + Math.min(side * 6, 1) * pleat),
+          0.711 + crease + fold - drop,
+          depth + 0.019 * Math.sin(x * 5) + foot * 0.08 * Math.sin(24 * x),
+        );
+      }
+      geo.computeVertexNormals();
+      const cloth = material(throwLayer ? '#72755e' : '#f9f1e4', 'fabric');
+      cloth.side = T.DoubleSide;
+      mesh(g, geo, cloth, 0, 0, 0, 1, 1, 1);
     }
-    geo.computeVertexNormals();
-    const wool = material('#767b62', 'fabric');
-    wool.side = T.DoubleSide;
-    mesh(g, geo, wool, 0, 0, 0, 1, 1, 1);
+    linen(false);
+    linen(true);
   } else if (k === 'rug') {
     B(c, 0, 0.012, 0, 3, 0.024, 2.3, 0.01, 'fabric');
     for (let a of pair)
@@ -1333,4 +1393,33 @@ export async function inspectModel(host, o) {
     r.renderLists.dispose();
   }
   dialog.addEventListener('close', clear, { once: true });
+  const targets = [];
+  if (!o.sku)
+    model.traverse((v) => {
+      if (!v.isMesh) return;
+      const mat = v.material;
+      if (
+        v.geometry.userData.shared
+          ? !canTint(o.k, mat)
+          : mat.color.getHexString() !== o.color.slice(1)
+      )
+        return;
+      if (!mat.userData.tinted) v.material = mat.clone();
+      v.material.userData.tinted = true;
+      targets.push([v.material, mat.color.clone(), v.geometry.userData.shared]);
+    });
+  return (color) => {
+    for (const [mat, original, glb] of targets) {
+      if (color === o.color) {
+        mat.color.copy(original);
+        if (mat.defines?.ARQ_GAIN) {
+          delete mat.defines.ARQ_GAIN;
+          mat.onBeforeCompile = T.Material.prototype.onBeforeCompile;
+          mat.needsUpdate = true;
+        }
+      } else if (glb) applyTint(mat, o.k, color);
+      else mat.color.set(color);
+    }
+    draw();
+  };
 }

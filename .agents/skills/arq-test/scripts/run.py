@@ -11,7 +11,7 @@ import tempfile
 import threading
 
 ROOT = Path(__file__).resolve().parents[4]
-SUITES = ('smoke', 'qa', 'more', 'tour', 'recovery')
+SUITES = ('smoke', 'qa', 'more', 'tour', 'recovery', 'catalog')
 PUBLIC = ('index.html', 'style.css', 'portal.css', 'start.js', 'studio.js', 'reader.js')
 
 

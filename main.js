@@ -575,7 +575,7 @@ function show() {
               name,
               '<img class="mini" alt="" src="assets/' +
                 k +
-                '.webp?v=6">' +
+                '.webp?v=7">' +
                 name +
                 '<small class="end">' +
                 w +
@@ -1269,14 +1269,15 @@ function download(name, data, type = 'text/plain') {
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 10000);
 }
-function add(o) {
+function add(o, fromPortal = false) {
   let b = bounds(f);
   commit(() => {
     clear();
     let v = { ...item(o.k, b.x, b.y), ...o, id: id() };
     f.items.push(v);
     sel = v.id;
-    panel = 'properties';
+    if (!fromPortal || !matchMedia('(max-width: 700px)').matches)
+      panel = 'properties';
   });
   toast('Добавлено. На плане предмет можно перетащить.');
 }
@@ -1664,7 +1665,7 @@ export function enter(project, action, product, home, account, persist) {
   }
   open(project, action === 'build' ? 'plan' : '3d');
   if (action === 'build') act('build');
-  if (product) add(product);
+  if (product) add(product, true);
 }
 
 export { inspectModel } from './scene';

@@ -26,7 +26,7 @@ body.editing #portal {
   padding: 0;
   white-space: normal;
 }
-#portal button:hover {
+#portal button:hover:not(.solid, .glass, .chosen, .avatar) {
   background: none;
   opacity: 0.82;
 }
@@ -590,4 +590,10 @@ header .homeLogo strong {
   #portal label {
     margin-bottom: 15px;
   }
+}
+#portal form .solid:disabled {
+  opacity: 1;
+  background: #45483e;
+  color: white;
+  cursor: progress;
 }

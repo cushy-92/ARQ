@@ -1,23 +1,72 @@
 const enc = new TextEncoder();
 const random = (n) => crypto.getRandomValues(new Uint8Array(n));
-const store = new Promise((resolve, reject) => {
-  const request = indexedDB.open('ARQ.profiles', 1);
-  request.onupgradeneeded = () => request.result.createObjectStore('profiles');
-  request.onsuccess = () => resolve(request.result);
-  request.onerror = () => reject(request.error);
-});
-async function record(action, id, value) {
-  let db = await store;
-  return new Promise((ok, fail) => {
-    const tx = db.transaction(
-        'profiles',
-        action === 'get' ? 'readonly' : 'readwrite',
-      ),
-      os = tx.objectStore('profiles');
-    const req = action === 'get' ? os.get(id) : os[action](value, id);
-    tx.oncomplete = () => ok(req.result);
-    tx.onabort = () => fail(tx.error);
+// Open only when an operation is ready. Safari may close idle connections
+// while the page is suspended or while the password key is being derived.
+function transact(id, write) {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open('ARQ.profiles', 1);
+    request.onupgradeneeded = () =>
+      request.result.createObjectStore('profiles');
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      const db = request.result;
+      db.onversionchange = () => db.close();
+      let problem;
+      try {
+        const tx = db.transaction('profiles', write ? 'readwrite' : 'readonly');
+        const os = tx.objectStore('profiles');
+        const read = os.get(id);
+        if (write)
+          read.onsuccess = () => {
+            try {
+              write(os, read.result);
+            } catch (error) {
+              problem = error;
+              tx.abort();
+            }
+          };
+        tx.oncomplete = () => resolve(read.result);
+        tx.onabort = () =>
+          reject(
+            problem ||
+              tx.error ||
+              new DOMException('Interrupted', 'AbortError'),
+          );
+      } catch (error) {
+        reject(error);
+      } finally {
+        // close() allows the active transaction to finish.
+        db.close();
+      }
+    };
   });
+}
+async function record(id, write) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await transact(id, write);
+    } catch (error) {
+      if (error.name === 'Error') throw error;
+      if (error.name === 'QuotaExceededError')
+        throw Error(
+          'Недостаточно места в браузере. Экспортируйте проект перед выходом.',
+        );
+      if (
+        attempt >= 2 ||
+        ![
+          'InvalidStateError',
+          'AbortError',
+          'UnknownError',
+          'TransactionInactiveError',
+        ].includes(error.name)
+      ) {
+        throw Error(
+          'Хранилище браузера недоступно. Повторите попытку или откройте сайт напрямую в Safari. Не очищайте данные сайта.',
+        );
+      }
+      await new Promise((resolve) => setTimeout(resolve, 150 * (attempt + 1)));
+    }
+  }
 }
 let key,
   salt,
@@ -35,7 +84,7 @@ export async function unlock(name, email, password, register) {
       ),
     ),
   ).join('-');
-  const current = await record('get', user);
+  const current = await record(user);
   if (current && register) throw Error('Профиль уже создан. Выберите «Войти».');
   if (!current && !register) throw Error('В этом браузере нет такого профиля.');
   salt = current?.salt || random(16);
@@ -71,7 +120,12 @@ export async function unlock(name, email, password, register) {
   } else {
     account = { email, name, projects: [], feed: [], favorites: [] };
     version = 0;
-    await persist(true);
+    try {
+      await persist(true);
+    } catch (error) {
+      account = undefined;
+      throw error;
+    }
   }
   return account;
 }
@@ -87,29 +141,16 @@ export function persist(first = false) {
           key,
           snapshot,
         );
-      const db = await store;
-      await new Promise((ok, fail) => {
-        const tx = db.transaction('profiles', 'readwrite'),
-          os = tx.objectStore('profiles'),
-          req = os.get(user);
-        req.onsuccess = () => {
-          if (first ? !!req.result : req.result?.version !== version) {
-            tx.abort();
-            return;
-          }
-          os.put({ iv, salt, data, version: version + 1 }, user);
-        };
-        tx.oncomplete = () => {
-          version++;
-          ok();
-        };
-        tx.onabort = () =>
-          fail(
-            Error(
-              'Не удалось записать изменения. Проверьте свободное место и другие вкладки.',
-            ),
+      await record(user, (os, current) => {
+        if (first && current)
+          throw Error('Профиль уже создан. Выберите «Войти».');
+        if (!first && current?.version !== version)
+          throw Error(
+            'Профиль изменён в другой вкладке. Экспортируйте проект перед перезагрузкой.',
           );
+        os.put({ iv, salt, data, version: version + 1 }, user);
       });
+      version++;
     })
     .finally(() => dirty--);
   return queue;

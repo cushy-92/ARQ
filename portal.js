@@ -1,3 +1,10 @@
+function preference(name) {
+  try {
+    return localStorage.getItem(name);
+  } catch {
+    return null;
+  }
+}
 import { unlock, account, persist, logout } from './vault';
 import { sample, floor, id, area, library, goods } from './model';
 import {
@@ -54,7 +61,7 @@ const logo = '<span class="logo">ARQ</span>',
   themes = ['Тёплый минимализм', 'Открытое пространство', 'Мягкий свет'];
 let slide = 0,
   screen = 'home',
-  register = localStorage.getItem('arq.hasProfile') !== '1',
+  register = preference('arq.hasProfile') !== '1',
   studio,
   group = 0;
 const button = (a, html, cls = '', title = '') =>
@@ -89,7 +96,16 @@ function auth() {
       error.textContent = 'Укажите имя';
       return;
     }
-    form.querySelectorAll('button').forEach((b) => (b.disabled = true));
+    const submit = form.querySelector('.solid'),
+      original = submit.innerHTML;
+    const pass = form.querySelector('[name=password]');
+    pass.type = 'password';
+    const eye = form.querySelector('[data-do=eye]');
+    eye.innerHTML = ico(Eye);
+    eye.setAttribute('aria-label', 'Показать пароль');
+    error.textContent = '';
+    submit.textContent = register ? 'Создаём профиль…' : 'Входим…';
+    form.querySelectorAll('button,input').forEach((b) => (b.disabled = true));
     try {
       await unlock(
         fields.get('first')?.trim(),
@@ -97,11 +113,18 @@ function auth() {
         fields.get('password'),
         register,
       );
-      localStorage.setItem('arq.hasProfile', '1');
+      try {
+        localStorage.setItem('arq.hasProfile', '1');
+      } catch {
+        /* Optional hint only. */
+      }
       dashboard();
     } catch (err) {
       error.textContent = err.message;
-      form.querySelectorAll('button').forEach((b) => (b.disabled = false));
+      submit.innerHTML = original;
+      form
+        .querySelectorAll('button,input')
+        .forEach((b) => (b.disabled = false));
     }
   };
 }
@@ -257,7 +280,7 @@ function dashboard(page = 'home') {
           button('catalog', 'Открыть каталог', 'solid')
         : '');
   }
-  if (page === 'projects' && localStorage.getItem('arq3') && !a.migrated)
+  if (page === 'projects' && preference('arq3') && !a.migrated)
     content +=
       '<div class="profile"><p>В этом браузере есть проекты из прежней версии ARQ. Исходные копии останутся в прежнем хранилище без пароля.</p>' +
       button('migrate', 'Скопировать в профиль', 'solid') +
@@ -328,7 +351,11 @@ root.onclick = async (e) => {
   if (a === 'eye') {
     let p = root.querySelector('[name=password]');
     p.type = p.type === 'text' ? 'password' : 'text';
-    b.innerHTML = ico(p.type === 'text' ? Eye : EyeOff);
+    b.innerHTML = ico(p.type === 'text' ? EyeOff : Eye);
+    b.setAttribute(
+      'aria-label',
+      p.type === 'text' ? 'Скрыть пароль' : 'Показать пароль',
+    );
     return;
   }
   if (a === 'prev' || a === 'next') {

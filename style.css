@@ -567,3 +567,113 @@ aside button:has(.mini) small {
   white-space: nowrap;
   font-size: 11px;
 }
+header .homeLogo strong {
+  font:
+    500 36px Forma,
+    Georgia,
+    serif;
+  letter-spacing: -0.085em;
+}
+body.editing {
+  --blue: #6c5135;
+}
+.finishes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 15px 10px;
+  margin: 12px 0;
+}
+aside .finishes button {
+  display: grid;
+  width: 100%;
+  height: auto;
+  padding: 0;
+  text-align: left;
+  justify-content: stretch;
+  gap: 6px;
+  border-radius: 0;
+  font-size: 13px;
+}
+.finishes span {
+  display: block;
+  height: 66px;
+  background-size: 165px;
+  background-blend-mode: soft-light;
+}
+.finishes button:hover span {
+  outline: 2px solid #73573a;
+}
+footer:has(.walk) {
+  bottom: calc(22px + env(safe-area-inset-bottom));
+  align-items: end;
+  justify-content: space-between;
+}
+.walk button {
+  border-radius: 50%;
+  width: 44px;
+  height: 44px;
+  color: #fff;
+  background: #211e19cf;
+  border: 1px solid #ffffff80;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.walk button:active,
+.walk button:hover {
+  background: #68513a;
+}
+.jump {
+  display: flex;
+  align-items: center;
+  margin: 0;
+  position: relative;
+  background: #f6f2e9;
+  color: #251f18;
+  max-width: 44vw;
+}
+.jump select {
+  height: 44px;
+  appearance: none;
+  padding: 0 40px 0 16px;
+  font-size: 16px;
+  cursor: pointer;
+  width: 150px;
+  max-width: 100%;
+  background: transparent;
+}
+.jump span {
+  display: none;
+}
+.jump svg {
+  pointer-events: none;
+  position: absolute;
+  right: 13px;
+}
+[data-a='restore'],
+body.cinema header,
+body.cinema #side,
+body.cinema footer > :not([data-a='restore']) {
+  display: none;
+}
+body.cinema #stage {
+  top: 0;
+}
+body.cinema [data-a='restore'] {
+  display: flex;
+  margin-left: auto;
+  border-radius: 50%;
+  background: #15131288;
+  color: white;
+  width: 44px;
+  height: 44px;
+}
+@media (max-width: 840px) {
+  header .homeLogo strong {
+    font-size: 28px;
+  }
+  .walk {
+    gap: 3px;
+  }
+}
+aside .finishes button{background:transparent}
+.finishes [data-a="mat3"] span{filter:grayscale(1) sepia(.13)}

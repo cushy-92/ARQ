@@ -321,10 +321,10 @@ body.editing #portal {
 }
 #portal .demo,
 #portal .studio {
-  background: #eeeae2 url(assets/demo.webp?v=5) center/contain no-repeat;
+  background: #eeeae2 url(assets/demo.webp?v=6) center/contain no-repeat;
 }
 #portal .studio {
-  background-image: url(assets/studio.webp?v=5);
+  background-image: url(assets/studio.webp?v=6);
 }
 .card b {
   display: flex;

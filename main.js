@@ -20,6 +20,8 @@ import {
   Minus,
   Maximize,
   Sun,
+  Moon,
+  Minimize,
   Scissors,
   Camera,
   X,
@@ -84,6 +86,8 @@ const icons = {
   Minus,
   Maximize,
   Sun,
+  Moon,
+  Minimize,
   Scissors,
   Camera,
   X,
@@ -294,6 +298,8 @@ function render(fit = false) {
   ui();
 }
 function ui() {
+  if (mode !== 'walk') document.body.classList.remove('cinema');
+
   let flat = mode === 'plan',
     walk = mode === 'walk';
   $('header').innerHTML =
@@ -369,9 +375,16 @@ function ui() {
         (f.cloud?.length
           ? btn('trace', 'ScanLine', 'Проекция скана', '', on(f.trace))
           : '')
-      : btn('light', 'Sun', 'Освещение', '', on(light)) +
+      : btn(
+          'light',
+          light ? 'Moon' : 'Sun',
+          light ? 'Включить дневной свет' : 'Включить вечерний свет',
+          '',
+          on(light),
+        ) +
         (walk
-          ? ''
+          ? btn('png', 'Camera', 'Сохранить кадр PNG') +
+            btn('cinema', 'Maximize', 'Скрыть интерфейс')
           : btn('section', 'Scissors', 'Разрез', '', on(mode === 'section')) +
             btn(
               'render',
@@ -391,7 +404,24 @@ function ui() {
           btn('go' + i, 'Arrow' + a, ['Вперёд', 'Влево', 'Назад', 'Вправо'][i]),
         )
         .join('') +
-      '</div>'
+      '</div>' +
+      (f.rooms.length
+        ? '<label class="jump"><span>Перейти в комнату</span><select id="jump" aria-label="Перейти в комнату"><option disabled selected value="">Комнаты</option>' +
+          f.rooms
+            .map(
+              (r, i) =>
+                '<option value="' +
+                i +
+                '">' +
+                esc(r.name || 'Комната ' + (i + 1)) +
+                '</option>',
+            )
+            .join('') +
+          '</select>' +
+          icon('ChevronDown', 16) +
+          '</label>'
+        : '') +
+      btn('restore', 'Minimize', 'Вернуть интерфейс')
     : '<div class="pill">' +
       btn(
         'floors',
@@ -545,7 +575,7 @@ function show() {
               name,
               '<img class="mini" alt="" src="assets/' +
                 k +
-                '.webp?v=5">' +
+                '.webp?v=6">' +
                 name +
                 '<small class="end">' +
                 w +
@@ -576,19 +606,7 @@ function show() {
     title = 'Материалы';
     s =
       '<p>Отделка всех комнат текущего этажа. Для отдельной поверхности выберите её на плане.</p>' +
-      ['Дуб натуральный', 'Орех', 'Ясень', 'Бетон']
-        .map((n, i) =>
-          B(
-            'mat' + i,
-            '',
-            n,
-            '<span class="swatch" style="background:' +
-              palette[i] +
-              '"></span>' +
-              n,
-          ),
-        )
-        .join('') +
+      finishes() +
       field('walls', 'Цвет стен', f.walls[0]?.color || '#eeeedd', 'color');
   }
   if (panel === 'floors') {
@@ -664,6 +682,7 @@ function show() {
         '<p>Площадь по контуру ' +
         fmt(area(o.p)) +
         ' м²</p>' +
+        finishes() +
         o.p
           .map(([x, y], i) =>
             fields(
@@ -726,7 +745,29 @@ function show() {
     row('<h2>' + esc(title) + '</h2>' + B('close', 'X', 'Закрыть', '', 'end')) +
     s;
 }
-const palette = ['#dbb388', '#9d6841', '#e9d8bd', '#aca79e'];
+const palette = ['#dbb388', '#a97d5c', '#ecdfc8', '#aca79e', '#e3c39e'];
+const patterns = ['oak', 'boards', 'boards', 'cement', 'boards'];
+function finishes() {
+  return (
+    '<div class="finishes">' +
+    ['Дуб · ёлочка', 'Орех', 'Ясень', 'Бетон', 'Дуб · доска']
+      .map((n, i) =>
+        btn(
+          'mat' + i,
+          '',
+          n,
+          '<span style="background-color:' +
+            palette[i] +
+            ';background-image:url(assets/' +
+            (i === 3 ? 'stucco' : patterns[i]) +
+            '.webp)"></span>' +
+            n,
+        ),
+      )
+      .join('') +
+    '</div>'
+  );
+}
 function draw() {
   let w = plan.clientWidth,
     h = plan.clientHeight;
@@ -1240,9 +1281,15 @@ function add(o) {
   toast('Добавлено. На плане предмет можно перетащить.');
 }
 function act(a) {
+  if (a === 'cinema' || a === 'restore') {
+    document.body.classList.toggle('cinema', a === 'cinema');
+    return;
+  }
+
   if (a === 'home') {
     clear();
     $('#toast').hidden = true;
+    document.body.classList.remove('cinema');
     goHome();
     return;
   }
@@ -1325,10 +1372,15 @@ function act(a) {
       ],
     );
   if (a.startsWith('edit')) return select(a.slice(4));
-  if (a.startsWith('mat') && a !== 'market')
-    return commit(() =>
-      f.rooms.forEach((r) => (r.color = palette[+a.slice(3)])),
-    );
+  if (/^mat[0-4]$/.test(a)) {
+    const index = Number(a.slice(3));
+    return commit(() => {
+      for (const r of o?.p ? [o] : f.rooms) {
+        r.color = palette[index];
+        r.finish = patterns[index];
+      }
+    });
+  }
   if (a.startsWith('level')) {
     P.i = +a.slice(5);
     f = P.floors[P.i];
@@ -1403,7 +1455,54 @@ function act(a) {
   panel = a === 'close' || current === a ? '' : a;
   render();
 }
+$('footer').onchange = (e) => {
+  if (e.target.id === 'jump') {
+    three.visit(Number(e.target.value));
+    e.target.selectedIndex = 0;
+    e.target.blur();
+  }
+};
+// Keep the controls available for a single step and for continuous walking.
+let held;
+const endHold = () => {
+  if (held) cancelAnimationFrame(held.frame);
+  held = null;
+};
+window.addEventListener('blur', endHold);
+$('footer').onpointerdown = (e) => {
+  const button = e.target.closest('.walk button');
+  if (!button) return;
+  endHold();
+  button.setPointerCapture(e.pointerId);
+  const state = (held = { last: performance.now() + 165 });
+  button.onlostpointercapture = endHold;
+  button.onpointerup = button.onpointercancel = endHold;
+  button.dataset.moved = '';
+  const [dx, dz] = [
+    [0, -1],
+    [-1, 0],
+    [0, 1],
+    [1, 0],
+  ][Number(button.dataset.a.slice(2))];
+  function step(now) {
+    if (held !== state || !button.isConnected || mode !== 'walk') return;
+    if (now > state.last) {
+      const meters = Math.min(0.09, (now - state.last) / 1000) * 1.62;
+      three.move(dx * meters, dz * meters);
+      state.last = now;
+      button.dataset.moved = '1';
+    }
+    state.frame = requestAnimationFrame(step);
+  }
+  state.frame = requestAnimationFrame(step);
+};
 document.onclick = (e) => {
+  const step = e.target.closest('.walk button');
+  if (step?.dataset.moved && e.detail) {
+    step.dataset.moved = '';
+    return;
+  }
+
   if (!document.body.classList.contains('editing')) return;
   let b = e.target.closest('[data-a]');
   if (b) act(b.dataset.a);
@@ -1411,6 +1510,8 @@ document.onclick = (e) => {
 window.onkeydown = (e) => {
   if (!document.body.classList.contains('editing')) return;
   if (e.target.matches('input,select')) return;
+  if (e.code === 'Escape' && document.body.classList.contains('cinema'))
+    return act('restore');
   let a = { Escape: 'select', Delete: 'del', Backspace: 'del', KeyR: 'rotate' }[
     e.code
   ];
@@ -1514,7 +1615,7 @@ file.onchange = async () => {
     if (files.reduce((s, f) => s + f.size, 0) > 40e6)
       throw Error('Размер превышает 40 МБ');
     toast('Разбор файла…');
-    let { read, offers } = await import('./reader.js?v=5');
+    let { read, offers } = await import('./reader.js?v=6');
     if (file.dataset.kind === 'feed') {
       let rows = offers(await files[0].text());
 

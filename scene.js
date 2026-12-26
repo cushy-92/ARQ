@@ -70,6 +70,7 @@ function material(c, m) {
         color: c,
         map: maps[m] || null,
         roughness: 0.88,
+        emissive: m === 'led' ? '#ffbd67' : m === 'paper' ? '#dca566' : 0,
       }),
     );
   return mats.get(key);
@@ -107,7 +108,7 @@ const ao = new T.MeshBasicMaterial({
   glass = new T.MeshBasicMaterial({
     color: 0xb8d0d6,
     transparent: true,
-    opacity: 0.27,
+    opacity: 0.12,
     depthWrite: false,
     side: T.DoubleSide,
   });
@@ -456,6 +457,49 @@ function furniture(g, o) {
       B('#d4c3ae', -0.14, 0.415, 0, 0.25, 0.045, 0.325).rotation.y = 0.22;
       C(black, 0.17, 0.45, 0.05, 0.15, 0.125);
     }
+  } else if (k === 'lantern') {
+    const profile = [
+      [0, 0],
+      [0.062, 0],
+      [0.063, 0.01],
+      [0.074, 0.024],
+      [0.079, 0.046],
+      [0.078, 0.084],
+      [0.072, 0.115],
+      [0.054, 0.151],
+      [0.04, 0.177],
+      [0.036, 0.203],
+      [0, 0.203],
+    ];
+    mesh(
+      g,
+      new T.LatheGeometry(
+        profile.map((p) => new T.Vector2(...p)),
+        48,
+      ),
+      c,
+      0,
+      0,
+      0,
+      1,
+      1,
+      1,
+    );
+    C('#a18351', 0, 0.22, 0, 0.033, 0.066);
+    mesh(
+      g,
+      new T.CylinderGeometry(0.115, 0.168, 0.218, 64),
+      '#fff3d4',
+      0,
+      0.359,
+      0,
+      1,
+      1,
+      1,
+      'paper',
+    );
+    C('#dec397', 0, 0.251, 0, 0.337, 0.005);
+    C('#dec397', 0, 0.467, 0, 0.232, 0.005);
   } else if (k === 'lamp') {
     C(black, 0, 0.025, 0, 0.38, 0.05);
     C(black, 0, 0.72, 0, 0.032, 1.4);
@@ -592,7 +636,7 @@ function furniture(g, o) {
           B(c, x, 0.203 + j * 0.277, 0.305, 0.541, 0.266, 0.05, 0.005, 'wood');
       }
       B('#ded3bf', x, 2.06, -0.08, 0.545, 0.85, 0.46, 0.006);
-      B('#fff1bd', x, 1.626, 0.081, 0.54, 0.016, 0.028);
+      B(material('#fff1bd', 'led'), x, 1.626, 0.081, 0.54, 0.016, 0.028);
       B('#4b3828', x, 0.815, 0.34, 0.41, 0.018, 0.018);
     }
     B(black, 0.86, 0.985, 0, 0.69, 0.02, 0.5);
@@ -602,6 +646,42 @@ function furniture(g, o) {
     B('#57544e', -0.87, 0.982, 0, 0.59, 0.02, 0.36);
     C(black, -0.87, 1.14, -0.212, 0.03, 0.35);
     B(black, -0.87, 1.31, -0.115, 0.035, 0.038, 0.2);
+    const grain = material('#916344', 'wood');
+    for (let i = 0; i < 3; i++) {
+      const radius = 0.106 - 0.009 * i;
+      C(
+        i === 1 ? '#625047' : '#ede0cc',
+        1.22 + i * 0.147,
+        0.976 + (0.245 - 0.049 * i) / 2,
+        -0.134,
+        radius,
+        0.245 - 0.049 * i,
+      );
+      C(
+        grain,
+        1.22 + i * 0.147,
+        1.226 - 0.049 * i,
+        -0.134,
+        radius + 0.007,
+        0.024,
+      );
+    }
+    for (let i = 0; i < 2; i++) {
+      const x = -0.23 + i * 0.226;
+      const board = B(
+        i ? wood : '#b58756',
+        x,
+        1.175,
+        -0.213 + i * 0.045,
+        0.34,
+        0.414 - i * 0.06,
+        0.035,
+        0.017,
+        'wood',
+      );
+      board.rotation.x = -0.16;
+    }
+    B('#847869', 0.854, 0.701, 0.388, 0.47, 0.027, 0.038, 0.007);
   } else if (k === 'tv') {
     B(c, 0, 0.26, 0, 2, 0.45, 0.42, 0.012, 'wood');
     for (let i = 0; i < 4; i++)
@@ -641,7 +721,153 @@ export function engine(el, zoomed) {
   el.append(R.domElement);
   R.setPixelRatio(Math.min(2, devicePixelRatio));
   R.shadowMap.enabled = true;
+  R.shadowMap.autoUpdate = false;
   R.shadowMap.type = T.PCFSoftShadowMap;
+  // Load finish textures only when their material is used in a project.
+  const surfaces = new Map(),
+    images = new Map(),
+    loader2 = new T.TextureLoader();
+  function texture(key, repeat = 1, normal = false) {
+    if (images.has(key)) return images.get(key);
+    const tex = loader2.load('./assets/' + key + '.webp', draw);
+    if (!normal) tex.colorSpace = T.SRGBColorSpace;
+    if (key === 'hills') tex.mapping = T.EquirectangularReflectionMapping;
+    else {
+      tex.wrapS = tex.wrapT = T.RepeatWrapping;
+      tex.repeat.set(repeat, repeat);
+      tex.anisotropy = 4;
+    }
+    images.set(key, tex);
+    return tex;
+  }
+  function finish(r) {
+    const type =
+      r.finish === 'boards'
+        ? 'boards'
+        : r.finish === 'cement' || (!r.finish && r.color === '#aca79e')
+          ? 'cement'
+          : 'oak';
+    const key = type + r.color;
+    if (!surfaces.has(key)) {
+      const mat = new T.MeshStandardMaterial({
+        roughness: 0.72,
+        color: r.color,
+      });
+      if (type === 'cement') {
+        mat.normalMap = texture('stucco', 0.52, true);
+        mat.normalScale.setScalar(0.23);
+      } else {
+        mat.map = texture(type, type === 'oak' ? 0.36 : 0.52);
+        mat.color.multiply(new T.Color().setRGB(1.78, 2.52, 3.8));
+        if (type === 'oak') {
+          mat.normalMap = texture('oak-n', 0.36, true);
+          mat.normalScale.setScalar(0.62);
+        }
+      }
+      surfaces.set(key, mat);
+    }
+    return surfaces.get(key);
+  }
+  function plaster(c) {
+    if (!surfaces.has(c)) {
+      const mat = new T.MeshStandardMaterial({
+        color: c,
+        normalMap: texture('stucco', 1, true),
+        roughness: 0.91,
+      });
+      mat.normalScale.setScalar(0.12);
+      // Soft falloff where the wall meets floor and ceiling.
+      mat.onBeforeCompile = (shader) => {
+        shader.fragmentShader = shader.fragmentShader.replace(
+          '#include <color_fragment>',
+          '#include <color_fragment>\n diffuseColor.rgb *= 1.0 - 0.24 * exp(-vNormalMapUv.y*8.0) - 0.18 * exp(-(1.0-vNormalMapUv.y)*9.0);',
+        );
+      };
+      surfaces.set(c, mat);
+    }
+    return surfaces.get(c);
+  }
+  let level;
+  const daylight = new T.HemisphereLight('#fff9f2', '#e1d6cb', 2.01);
+  function blocked(x, z) {
+    for (const w of level.walls) {
+      const vx = w.b[0] - w.a[0],
+        vz = w.b[1] - w.a[1],
+        l = Math.hypot(vx, vz);
+      if (!l) continue;
+      const t = T.MathUtils.clamp(
+        ((x - w.a[0]) * vx + (z - w.a[1]) * vz) / (l * l),
+        0,
+        1,
+      );
+      if (Math.hypot(w.a[0] + t * vx - x, w.a[1] + t * vz - z) > w.t / 2 + 0.11)
+        continue;
+      if (
+        !w.holes.some(
+          (h) =>
+            h.k !== 'Окно' &&
+            h.s < 0.15 &&
+            h.h > walk.position.y &&
+            Math.abs(t - h.t) * l < h.width / 2 - 0.09,
+        )
+      )
+        return true;
+    }
+    return false;
+  }
+  function visit(index = 0) {
+    const poly = level.rooms[index]?.p;
+    walk.position.set(b.x, Math.min(1.57, level.h * 0.88), b.y);
+    walk.rotation.set(-0.16, 0, 0, 'YXZ');
+    if (poly?.length) {
+      const xx = poly.map((p) => p[0]),
+        zz = poly.map((p) => p[1]),
+        x0 = Math.min(...xx),
+        z0 = Math.min(...zz),
+        w = Math.max(...xx) - x0,
+        d = Math.max(...zz) - z0;
+      let best = Infinity;
+      for (let i = 1; i < 20; i++)
+        for (let j = 1; j < 20; j++) {
+          const x = x0 + (w * i) / 20,
+            z = z0 + (d * j) / 20;
+          let inside = false;
+          poly.forEach(([a, b], n) => {
+            const [u, v] = poly[(n + 1) % poly.length];
+            if (b > z !== v > z && x < a + ((z - b) * (u - a)) / (v - b))
+              inside = !inside;
+          });
+          if (!inside || blocked(x, z)) continue;
+          let score = Math.hypot(i - 15, j - 17);
+          for (const o of level.items) {
+            if (o.h < 0.08 || o.z > 1.65) continue;
+            const a = (o.r * pi) / 180,
+              dx = x - o.x,
+              dz = z - o.y;
+            if (
+              Math.abs(Math.cos(a) * dx + Math.sin(a) * dz) < o.w / 2 + 0.21 &&
+              Math.abs(-Math.sin(a) * dx + Math.cos(a) * dz) < o.d / 2 + 0.21
+            )
+              score += 35;
+          }
+          if (score < best) {
+            best = score;
+            walk.position.x = x;
+            walk.position.z = z;
+          }
+        }
+
+      if (best === Infinity) {
+        walk.position.x = x0 + w / 2;
+        walk.position.z = z0 + d / 2;
+      }
+      walk.rotation.y = Math.atan2(
+        walk.position.x - (x0 + w * 0.4),
+        walk.position.z - (z0 + d * 0.35),
+      );
+    }
+    draw();
+  }
   let scene = new T.Scene(),
     cam = new T.OrthographicCamera(-1, 1, 1, -1, 0.01, 500),
     walk = new T.PerspectiveCamera(70, 1, 0.025, 500),
@@ -658,15 +884,11 @@ export function engine(el, zoomed) {
   ctrl.maxZoom = 9;
   ctrl.screenSpacePanning = true;
   sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
+  const shadowSize = matchMedia('(pointer:coarse)').matches ? 1024 : 2048;
+  sun.shadow.mapSize.set(shadowSize, shadowSize);
   sun.shadow.normalBias = 0.018;
   sun.shadow.bias = -0.0002;
-  scene.add(
-    new T.HemisphereLight('#fff9f2', '#e1d6cb', 2.01),
-    sun,
-    sun.target,
-    group,
-  );
+  scene.add(daylight, sun, sun.target, group);
   let raf;
   function draw() {
     if (!raf)
@@ -727,6 +949,7 @@ export function engine(el, zoomed) {
   }
   function build(f, m, sel, reset, light) {
     seed = 81;
+    R.shadowMap.needsUpdate = true;
     mode = m;
     active = m === 'walk' ? walk : m === 'render' ? perspective : cam;
     ctrl.object = m === 'render' ? perspective : cam;
@@ -744,8 +967,16 @@ export function engine(el, zoomed) {
     b = bounds(f);
     let size = Math.max(b.w, b.d, 7),
       full = m === 'walk' || m === 'render';
-    scene.background = m === 'walk' ? new T.Color('#dce7ea') : null;
+    level = f;
+    scene.background = m === 'walk' ? texture('hills') : null;
+    scene.backgroundIntensity = light ? 0.56 : 1.75;
+    scene.backgroundBlurriness = 0;
+    daylight.intensity = m === 'walk' ? (light ? 0.91 : 1.71) : 2.01;
+    daylight.color.set(light && m === 'walk' ? '#ffdab5' : '#fff9f2');
+    sun.intensity = m === 'walk' ? (light ? 2.45 : 2.1) : 1.84;
     sun.position.set(b.x + (light ? 8 : -9), light ? 6 : 14, b.y + 6);
+    if (m === 'walk')
+      sun.position.set(b.x - 11, light ? 3.5 : 8, b.y + (light ? 5 : -5));
     sun.target.position.set(b.x, 0, b.y);
     sun.color.set(light ? '#ffc18a' : '#fff0db');
     Object.assign(sun.shadow.camera, {
@@ -756,17 +987,7 @@ export function engine(el, zoomed) {
     });
     sun.shadow.camera.updateProjectionMatrix();
     if (reset) fit();
-    if (m === 'walk' && reset) {
-      let start = f.rooms[0]?.p || [[b.x, b.y]];
-      let xs = start.map((v) => v[0]),
-        ys = start.map((v) => v[1]);
-      walk.position.set(
-        Math.min(...xs) * 0.36 + Math.max(...xs) * 0.64,
-        Math.min(1.6, f.h * 0.88),
-        Math.min(...ys) * 0.16 + Math.max(...ys) * 0.84,
-      );
-      walk.rotation.set(-0.12, 0, 0, 'YXZ');
-    }
+    if (m === 'walk' && reset) visit();
     if (m !== 'walk') {
       shade(group, b.x, -0.225, b.y, b.w * 1.04, b.d * 1.06);
       let ground = mesh(
@@ -792,7 +1013,7 @@ export function engine(el, zoomed) {
       let slab = mesh(
         group,
         geo,
-        r.color,
+        finish(r),
         0,
         -0.19,
         0,
@@ -829,7 +1050,16 @@ export function engine(el, zoomed) {
       function part(a, b, l, u) {
         u = Math.min(h, u);
         if (u > l && b > a) {
-          box(g, w.color, (a + b) / 2, (l + u) / 2, 0, b - a, u - l, w.t);
+          box(
+            g,
+            m === 'walk' ? plaster(w.color) : w.color,
+            (a + b) / 2,
+            (l + u) / 2,
+            0,
+            b - a,
+            u - l,
+            w.t,
+          );
           if (l === 0 && h > 0.4)
             box(g, '#e1d8ca', (a + b) / 2, 0.045, 0, b - a, 0.09, w.t + 0.024);
           if (u === h)
@@ -879,8 +1109,29 @@ export function engine(el, zoomed) {
     }
     for (let o of f.items) {
       let g = new T.Group();
+      if (
+        m === 'walk' &&
+        (o.k === 'lamp' || o.k === 'kitchen' || o.k === 'lantern') &&
+        group.children.filter((q) => q.isLight).length < 5
+      ) {
+        const lamp = o.k !== 'kitchen',
+          glow = new T.PointLight(
+            lamp ? '#ffc487' : '#ffce98',
+            (light ? 1 : 0.32) * (o.k === 'lantern' ? 1.5 : lamp ? 3 : 0.86),
+            lamp ? 3.5 : 2.4,
+            1.55,
+          );
+        const dir = (o.r * pi) / 180;
+        glow.position.set(
+          o.x - (lamp ? 0 : 0.46) * Math.sin(dir),
+          o.z + o.h * (lamp ? 0.9 : 0.616),
+          o.y + (lamp ? 0 : 0.46) * Math.cos(dir),
+        );
+        group.add(glow);
+      }
       furnish(g, o).then(() => {
         if (g.parent === group) {
+          R.shadowMap.needsUpdate = true;
           if (sel === o.id) group.add(new T.BoxHelper(g, 0x3563ff));
           draw();
         }
@@ -914,6 +1165,7 @@ export function engine(el, zoomed) {
   }
   return {
     slide(o) {
+      R.shadowMap.needsUpdate = true;
       for (let g of group.children)
         if (g.userData.id === o.id || g.userData.shadowOf === o.id) {
           g.position.x = o.x;
@@ -959,10 +1211,16 @@ export function engine(el, zoomed) {
         if (o) return o.userData.id;
       }
     },
+    visit,
     move(dx, dz) {
-      walk.translateX(dx);
-      walk.position.x += Math.sin(walk.rotation.y) * dz;
-      walk.position.z += Math.cos(walk.rotation.y) * dz;
+      const a = walk.rotation.y,
+        n = Math.ceil(Math.hypot(dx, dz) / 0.055);
+      for (let i = 0; i < n; i++) {
+        const x = walk.position.x + (Math.cos(a) * dx + Math.sin(a) * dz) / n;
+        const z = walk.position.z + (Math.cos(a) * dz - Math.sin(a) * dx) / n;
+        if (!blocked(x, walk.position.z)) walk.position.x = x;
+        if (!blocked(walk.position.x, z)) walk.position.z = z;
+      }
       draw();
     },
     look(x, y) {

@@ -25,7 +25,9 @@ lucide/dist/esm/icons/image.mjs:
 lucide/dist/esm/icons/layers.mjs:
 lucide/dist/esm/icons/magnet.mjs:
 lucide/dist/esm/icons/maximize.mjs:
+lucide/dist/esm/icons/minimize.mjs:
 lucide/dist/esm/icons/minus.mjs:
+lucide/dist/esm/icons/moon.mjs:
 lucide/dist/esm/icons/mouse-pointer-2.mjs:
 lucide/dist/esm/icons/paint-bucket.mjs:
 lucide/dist/esm/icons/panel-top.mjs:

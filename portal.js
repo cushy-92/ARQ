@@ -271,7 +271,7 @@ function dashboard(page = 'home') {
             button(
               'pick:' + o.i,
               '<div class="preview"><img loading="lazy" src="' +
-                (o.sku ? esc(o.img) : 'assets/' + o.k + '.webp?v=5') +
+                (o.sku ? esc(o.img) : 'assets/' + o.k + '.webp?v=6') +
                 '" alt="' +
                 esc(o.name) +
                 '"></div><b>' +
@@ -319,7 +319,7 @@ function dialog(title, html) {
 let pending;
 async function enter(p, action, product) {
   try {
-    studio ??= await import('./studio.js?v=5');
+    studio ??= await import('./studio.js?v=6');
   } catch {
     alert(
       'Не удалось загрузить редактор. Проверьте подключение и обновите страницу.',
@@ -384,7 +384,7 @@ root.onclick = async (e) => {
   if (!account) return;
   if (a === 'migrate') {
     try {
-      const { read } = await import('./reader.js?v=5');
+      const { read } = await import('./reader.js?v=6');
       const previous = JSON.parse(localStorage.arq3);
       const copies = await Promise.all(
         previous.map(
@@ -437,7 +437,7 @@ root.onclick = async (e) => {
     );
     const host = root.querySelector('.turntable');
     try {
-      const mod = await import('./studio.js?v=5');
+      const mod = await import('./studio.js?v=6');
       if (host.isConnected && host.closest('dialog').open)
         await mod.inspectModel(host, product);
     } catch {
@@ -482,7 +482,7 @@ root.onclick = async (e) => {
       f.items = f.items.filter((o) => o.x < 5.7);
     }
     if (a === 'furnish') {
-      const { room } = await import('./studio.js?v=5');
+      const { room } = await import('./studio.js?v=6');
       p.name = 'Новая комната';
       p.floors = [floor()];
       room(p.floors[0], [

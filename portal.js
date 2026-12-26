@@ -6,7 +6,7 @@ function preference(name) {
   }
 }
 import { unlock, account, persist, logout } from './vault';
-import { sample, floor, id, area, library, goods } from './model';
+import { sample, item, floor, id, area, library, goods } from './model';
 import {
   ArrowRight,
   ArrowLeft,
@@ -56,9 +56,9 @@ const ico = (n, s = 20) =>
     )
     .join('') +
   '</svg>';
-const logo = '<span class="logo">ARQ</span>',
-  images = ['light', 'loft', 'linen'],
-  themes = ['Тёплый минимализм', 'Открытое пространство', 'Мягкий свет'];
+const logo = '<span class="logo">A<i>/</i>RQ</span>',
+  images = ['villa.webp', 'salon.webp', 'linen.jpg'],
+  themes = ['Casa Nera', 'Luce', 'Forma'];
 let slide = 0,
   screen = 'home',
   register = preference('arq.hasProfile') !== '1',
@@ -76,16 +76,27 @@ const button = (a, html, cls = '', title = '') =>
   '</button>';
 function auth() {
   root.innerHTML = `<div class="auth">
- <div class="signin">${logo}<form id="credentials">
- <h1>${register ? 'Создать аккаунт' : 'С возвращением'}</h1>
+ <div class="signin"><form id="credentials">
+ <h1>${register ? 'Создать <em>аккаунт</em>' : 'С <em>возвращением</em>'}</h1>
  <p>${register ? 'Уже есть аккаунт?' : 'Впервые в ARQ?'} ${button('switch', register ? 'Войти' : 'Зарегистрироваться', 'inline')}</p>
  ${register ? '<label>Имя<input name="first" autocomplete="given-name" required maxlength="36" placeholder="Как к вам обращаться"></label>' : ''}
  <label>Электронная почта<input type="email" name="email" required maxlength="140" autocomplete="email" placeholder="name@example.com"></label>
  <label>Пароль<input name="password" type="password" required autocomplete="${register ? 'new' : 'current'}-password" minlength="8" maxlength="160" placeholder="Минимум 8 символов">${button('eye', ico(Eye), 'eye', 'Показать пароль')}</label>
  <div role="alert"></div><button class="solid">${register ? 'Зарегистрироваться' : 'Войти'} ${ico(ArrowRight)}</button>
- <p class="note">Локальный профиль. Проекты хранятся зашифрованными в этом браузере. Восстановления пароля по почте нет.</p>
+ <p class="note">Профиль и проекты доступны только в этом браузере. Данные зашифрованы. Сбросить пароль по почте нельзя.</p>
  </form></div>
- <div class="photo"><div class="cover"></div><div class="caption"><div><small>ИНТЕРЬЕРЫ &nbsp; / &nbsp; 0<span></span> — 03</small><h2></h2></div>${button('prev', ico(ArrowLeft), 'circle', 'Предыдущее фото')}${button('next', ico(ArrowRight), 'circle', 'Следующее фото')}</div></div></div>`;
+ <div class="photo"><div class="cover"></div><div class="mast">${logo}<small>СТУДИЯ ИНТЕРЬЕРА</small></div>
+ <div class="caption"><div aria-live="polite"><h2></h2><small></small></div>
+ ${button('prev', ico(ArrowLeft), 'circle', 'Предыдущее фото')}${button('next', ico(ArrowRight), 'circle', 'Следующее фото')}</div></div></div>`;
+  let x;
+  const panel = root.querySelector('.photo');
+  panel.onpointerdown = (e) => (x = e.clientX);
+  panel.onpointerup = (e) => {
+    if (Math.abs(x - e.clientX) > 45) {
+      slide = (slide + (x > e.clientX ? 1 : 2)) % 3;
+      picture();
+    }
+  };
   picture();
   root.querySelector('form').onsubmit = async (e) => {
     e.preventDefault();
@@ -130,9 +141,13 @@ function auth() {
 }
 function picture() {
   root.querySelector('.cover').style.backgroundImage =
-    'url(assets/' + images[slide] + '.jpg)';
+    'url(assets/' + images[slide] + ')';
   root.querySelector('.caption h2').textContent = themes[slide];
-  root.querySelector('.caption small span').textContent = slide + 1;
+  root.querySelector('.caption small').textContent =
+    '0' +
+    (slide + 1) +
+    '   /   03      —      ' +
+    ['ЗАГОРОДНЫЙ ДОМ', 'ГОСТИНАЯ', 'ГОРОДСКАЯ КВАРТИРА'][slide];
 }
 function planPreview(p) {
   let f = p.floors[p.i],
@@ -166,9 +181,9 @@ function dashboard(page = 'home') {
       button('new', ico(Plus) + 'Новый проект', 'solid') +
       button('upload', ico(ScanLine) + 'Импорт скана', 'glass');
     if (home)
-      content = `<div class="hero"><small>ARQ &nbsp; / &nbsp; СТУДИЯ ИНТЕРЬЕРА</small><h1>Привет, ${esc(a.name)}</h1><div class="actions">${actions}</div></div>`;
+      content = `<div class="hero"><small>ЛИЧНАЯ СТУДИЯ</small><h1>Привет, <em>${esc(a.name)}</em></h1><div class="actions">${actions}</div></div>`;
     content +=
-      `<div class="heading"><h2>${home ? (list.length ? 'Недавние проекты' : 'С чего начать') : 'Мои проекты'}</h2>${home ? button('projects', 'Все проекты ' + ico(ArrowUpRight, 17), 'inline') : '<div class="actions">' + actions + '</div>'}</div><div class="cards">` +
+      `<div class="heading"><h2>${home ? (list.length ? 'Недавние проекты' : 'Проекты <em>студии</em>') : 'Мои проекты'}</h2>${home ? button('projects', 'Все проекты ' + ico(ArrowUpRight, 17), 'inline') : '<div class="actions">' + actions + '</div>'}</div><div class="cards">` +
       list
         .slice(0, home ? 3 : undefined)
         .map((p, i) =>
@@ -225,11 +240,14 @@ function dashboard(page = 'home') {
     let all = Object.entries(library)
       .map(([k, [name, w, d, h, color]]) => ({ name, w, d, h, k, color }))
       .concat(goods);
+    // Preserve old numeric favourites when inserting new models before shop products.
+    const favoriteId = (o, i) =>
+      o.sku ? 21 + goods.indexOf(o) : i < 21 ? i : o.k;
     let filtered = all
-      .map((o, i) => ({ ...o, i }))
+      .map((o, i) => ({ ...o, i, favorite: favoriteId(o, i) }))
       .filter((o) =>
         page === 'favorites'
-          ? a.favorites.includes(o.i)
+          ? a.favorites.includes(o.favorite)
           : group === 0 || (group === 1 && !o.sku) || (group === 2 && o.sku),
       );
     content =
@@ -253,7 +271,7 @@ function dashboard(page = 'home') {
             button(
               'pick:' + o.i,
               '<div class="preview"><img loading="lazy" src="' +
-                (o.sku ? esc(o.img) : 'assets/' + o.k + '.webp') +
+                (o.sku ? esc(o.img) : 'assets/' + o.k + '.webp?v=5') +
                 '" alt="' +
                 esc(o.name) +
                 '"></div><b>' +
@@ -266,9 +284,9 @@ function dashboard(page = 'home') {
               'card',
             ) +
             button(
-              'like:' + o.i,
+              'like:' + o.favorite,
               ico(Heart, 18),
-              'like ' + (a.favorites.includes(o.i) ? 'liked' : ''),
+              'like ' + (a.favorites.includes(o.favorite) ? 'liked' : ''),
               'Избранное',
             ) +
             '</div>',
@@ -285,7 +303,7 @@ function dashboard(page = 'home') {
       '<div class="profile"><p>В этом браузере есть проекты из прежней версии ARQ. Исходные копии останутся в прежнем хранилище без пароля.</p>' +
       button('migrate', 'Скопировать в профиль', 'solid') +
       '</div>';
-  root.innerHTML = `<div class="shell"><div class="bar">${button('home', logo, 'brand')}<div class="links">${pages.map(([key, t, i]) => button(key, ico(i, 19) + t, screen === key ? 'current' : '')).join('')}</div>${button('profile', esc(a.name.slice(0, 1).toUpperCase()), 'avatar', 'Мой профиль')}</div><div class="inner">${content}</div></div><dialog></dialog>`;
+  root.innerHTML = `<div class="shell ${home ? 'front' : ''}"><div class="bar">${button('home', logo, 'brand')}<div class="links">${pages.map(([key, t, i]) => button(key, ico(i, 19) + t, screen === key ? 'current' : '')).join('')}</div>${button('profile', esc(a.name.slice(0, 1).toUpperCase()), 'avatar', 'Мой профиль')}</div><div class="inner">${content}</div></div><dialog></dialog>`;
   root.scrollTop = 0;
 }
 function dialog(title, html) {
@@ -301,13 +319,14 @@ function dialog(title, html) {
 let pending;
 async function enter(p, action, product) {
   try {
-    studio ??= await import('./studio.js?v=3');
+    studio ??= await import('./studio.js?v=5');
   } catch {
     alert(
       'Не удалось загрузить редактор. Проверьте подключение и обновите страницу.',
     );
     return;
   }
+  root.querySelector('dialog[open]')?.close();
   if (!document.body.classList.contains('editing'))
     history.pushState({ studio: true }, '', '#studio');
   document.body.classList.add('editing');
@@ -343,7 +362,7 @@ root.onclick = async (e) => {
   let b = e.target.closest('[data-do]');
   if (!b) return;
   let [a, i] = b.dataset.do.split(':');
-  i = Number(i);
+  if (a !== 'like' || /^\d+$/.test(i)) i = Number(i);
   if (a === 'switch') {
     register = !register;
     return auth();
@@ -365,7 +384,7 @@ root.onclick = async (e) => {
   if (!account) return;
   if (a === 'migrate') {
     try {
-      const { read } = await import('./reader.js?v=3');
+      const { read } = await import('./reader.js?v=5');
       const previous = JSON.parse(localStorage.arq3);
       const copies = await Promise.all(
         previous.map(
@@ -401,13 +420,29 @@ root.onclick = async (e) => {
   if (a === 'pick') {
     let k = Object.keys(library)[i];
     pending = k ? { k } : goods[i - Object.keys(library).length];
+    const product = k ? item(k, 0, 0) : pending;
     dialog(
-      'Куда добавить?',
-      account.projects
-        .map((p, n) => button('place:' + n, ico(Folder) + esc(p.name)))
-        .join('') +
+      esc(product.name),
+      '<div class="turntable">Загрузка 3D…</div><p class="measure">' +
+        [product.w, product.d, product.h]
+          .map((x) => Math.round(x * 100))
+          .join(' × ') +
+        ' см · ' +
+        (k ? 'Модель ARQ' : 'Приближённая модель') +
+        '</p><h3>Добавить в проект</h3>' +
+        account.projects
+          .map((p, n) => button('place:' + n, ico(Folder) + esc(p.name)))
+          .join('') +
         button('furnish', ico(Plus) + 'Новая комната 5 × 4 м', 'solid'),
     );
+    const host = root.querySelector('.turntable');
+    try {
+      const mod = await import('./studio.js?v=5');
+      if (host.isConnected && host.closest('dialog').open)
+        await mod.inspectModel(host, product);
+    } catch {
+      host.textContent = 'Не удалось открыть 3D';
+    }
     return;
   }
   if (a === 'new') {
@@ -447,7 +482,7 @@ root.onclick = async (e) => {
       f.items = f.items.filter((o) => o.x < 5.7);
     }
     if (a === 'furnish') {
-      const { room } = await import('./studio.js?v=3');
+      const { room } = await import('./studio.js?v=5');
       p.name = 'Новая комната';
       p.floors = [floor()];
       room(p.floors[0], [

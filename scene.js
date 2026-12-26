@@ -136,6 +136,8 @@ const originals = {
   round: 'modern_coffee_table_01',
   night: 'side_table_01',
   lounge: 'modern_arm_chair_01',
+  daybed: 'sofa_03',
+  console: 'modern_wooden_cabinet',
 };
 const cache = {},
   loader = new GLTFLoader();
@@ -188,6 +190,56 @@ export async function furnish(g, o) {
     furniture(g, o);
   }
 }
+// Rounded upholstered panels with varying loft and compressed seams.
+function upholstery(group, color, x, y, z, w, h, d, r, loft = 0.023) {
+  const geo = new T.BoxGeometry(w, h, d, 24, 16, 20),
+    pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const pt = new V().fromBufferAttribute(pos, i);
+    // Dense edge samples and a regular weave across each face.
+    const normalized = pt.clone().divide(new V(w / 2, h / 2, d / 2));
+    pt.set(
+      (w / 2) * Math.sin((normalized.x * pi) / 2),
+      (h / 2) * Math.sin((normalized.y * pi) / 2),
+      (d / 2) * Math.sin((normalized.z * pi) / 2),
+    );
+    const limit = new V(w / 2 - r, h / 2 - r, d / 2 - r);
+    const inner = pt.clone().clamp(limit.clone().negate(), limit);
+    const { x: a, y: b, z: c } = pt.sub(inner).setLength(r).add(inner);
+    const u = (2 * a) / w,
+      v = (2 * b) / h,
+      t = (2 * c) / d;
+    const crease =
+      0.006 * Math.sin(32 * u + 2 * Math.cos(t * 4)) +
+      0.005 * Math.cos(23 * t + 6 * u);
+    pos.setXYZ(
+      i,
+      a + u * (1 - v * v) * (1 - t * t) * (loft + crease),
+      b + v * ((1 - u * u) * (1 - t * t) * loft + crease * 0.46),
+      c + t * (1 - v * v) * (1 - u * u) * (loft + crease),
+    );
+  }
+  geo.computeVertexNormals();
+  const normals = geo.attributes.normal,
+    edges = new Map(),
+    keys = [];
+  for (let i = 0; i < pos.count; i++) {
+    const key = [pos.getX(i), pos.getY(i), pos.getZ(i)]
+      .map((n) => Math.round(n * 1e5))
+      .join(',');
+    keys.push(key);
+    if (!edges.has(key)) edges.set(key, new V());
+    edges.get(key).add(new V().fromBufferAttribute(normals, i));
+  }
+  keys.forEach((key, i) =>
+    edges
+      .get(key)
+      .normalize()
+      .toArray(normals.array, i * 3),
+  );
+  return mesh(group, geo, color, x, y, z, 1, 1, 1, 'fabric');
+}
+
 function furniture(g, o) {
   const { k, color: c } = o,
     B = (...args) => box(g, ...args),
@@ -199,7 +251,51 @@ function furniture(g, o) {
     pair.forEach((a) =>
       pair.forEach((b) => C(black, a * w, h / 2, b * d, r, h)),
     );
-  if (k === 'sofa' || k === 'chair') {
+  const cushion = (...a) => upholstery(g, ...a);
+  if (k === 'modular') {
+    B('#49352b', 0, 0.055, 0, 2.77, 0.11, 0.93, 0.04);
+    for (const a of pair) {
+      const x = 0.644 * a;
+      cushion(c, x, 0.21, 0, 1.296, 0.28, 1.06, 0.078, 0.009);
+      cushion(c, x, 0.414, 0.126, 1.277, 0.215, 0.91, 0.086, 0.029);
+      cushion(c, x, 0.54, -0.437, 1.284, 0.74, 0.28, 0.1, 0.018);
+      cushion(
+        c,
+        x,
+        0.712,
+        -0.234,
+        1.222,
+        0.554,
+        0.277,
+        0.107,
+        0.041,
+      ).rotation.x = -0.19;
+      cushion(c, 1.406 * a, 0.393, 0, 0.257, 0.665, 1.1, 0.105);
+      const pillow = cushion(
+        a < 0 ? '#94745a' : '#d4c0a3',
+        a * 1.03,
+        0.736,
+        0.061,
+        0.55,
+        0.55,
+        0.198,
+        0.093,
+        0.069,
+      );
+      pillow.rotation.set(-0.37, -a * 0.45, a * 0.21);
+    }
+    cushion(
+      '#766452',
+      -0.61,
+      0.627,
+      0.157,
+      0.61,
+      0.296,
+      0.21,
+      0.091,
+      0.042,
+    ).rotation.set(-0.3, 0.15, -0.11);
+  } else if (k === 'sofa' || k === 'chair') {
     let n = k === 'chair' ? 1 : 3,
       u = n * 0.78;
     B(black, 0, 0.1, 0, u, 0.13, 0.8);
@@ -224,15 +320,48 @@ function furniture(g, o) {
         ).rotation.set(-0.38, 0.22 * a, 0.21 * a);
     }
   } else if (k === 'bed') {
-    F(c, 0, 0.19, 0, 1.9, 0.37, 2.1);
-    F(c, 0, 0.6, -1.03, 1.95, 1.2, 0.15, 0.07);
-    F(white, 0, 0.455, 0, 1.86, 0.24, 2.02);
+    B('#42342b', 0, 0.066, 0, 1.72, 0.13, 1.98, 0.04);
+    F(c, 0, 0.224, 0, 1.9, 0.305, 2.1, 0.05);
+    for (let i = 0; i < 8; i++)
+      F(c, (i - 3.5) * 0.255, 0.632, -1.03, 0.253, 1.167, 0.178, 0.043);
+    F(white, 0, 0.455, 0, 1.86, 0.24, 2.02, 0.079);
     for (let a of pair) {
-      F('#cfc1ad', a * 0.46, 0.7, -0.75, 0.87, 0.27, 0.54).rotation.x = 0.31;
-      F(white, a * 0.42, 0.687, -0.54, 0.8, 0.25, 0.52).rotation.y = a * 0.06;
+      cushion(
+        '#d5c6b5',
+        a * 0.46,
+        0.793,
+        -0.735,
+        0.889,
+        0.57,
+        0.239,
+        0.11,
+        0.058,
+      ).rotation.set(-0.41, 0.03 * a, 0.045 * a);
+      cushion(
+        white,
+        a * 0.428,
+        0.74,
+        -0.506,
+        0.824,
+        0.433,
+        0.209,
+        0.081,
+        0.047,
+      ).rotation.set(-0.52, -0.082 * a, 0.021 * a);
     }
-    F('#f7efe0', 0, 0.59, 0.395, 1.95, 0.26, 1.39);
-    F('#f4e9d8', 0, 0.71, -0.18, 1.94, 0.18, 0.3);
+    cushion(
+      '#95765d',
+      -0.073,
+      0.785,
+      -0.326,
+      0.778,
+      0.283,
+      0.159,
+      0.066,
+      0.032,
+    ).rotation.set(-0.38, 0.04, 0.045);
+    cushion('#f7efe0', 0, 0.59, 0.444, 1.95, 0.26, 1.31, 0.112);
+    cushion('#e5d7c6', 0, 0.721, -0.075, 1.984, 0.17, 0.353, 0.078, 0.032);
     const geo = new T.PlaneGeometry(2.48, 0.61, 80, 30),
       pos = geo.attributes.position;
     for (let i = 0; i < pos.count; i++) {
@@ -249,8 +378,8 @@ function furniture(g, o) {
           (Math.min(Math.abs(x), 0.915) +
             0.107 * (1 - Math.exp(-drop * 15)) +
             fold * drop),
-        0.758 + fold - drop * 0.98,
-        0.69 + z + 0.052 * Math.sin(x * 3),
+        0.797 + fold - drop * 0.98,
+        0.7 + z + 0.052 * Math.sin(x * 3),
       );
     }
     geo.computeVertexNormals();
@@ -850,4 +979,100 @@ export function engine(el, zoomed) {
       return R.domElement.toDataURL();
     },
   };
+}
+
+// One reusable renderer for the catalogue. It never mutates the project camera.
+let previewRenderer;
+export async function inspectModel(host, o) {
+  const dialog = host.closest('dialog'),
+    model = new T.Group();
+  await furnish(model, o);
+  if (!host.isConnected || !dialog.open) return;
+  const r = (previewRenderer ??= new T.WebGLRenderer({
+    antialias: true,
+    alpha: true,
+  }));
+  const s = new T.Scene(),
+    camera = new T.PerspectiveCamera(29, 1, 0.005, 100);
+  const key = new T.DirectionalLight('#fff0dd', 2.45),
+    fill = new T.DirectionalLight('#ffefd6', 1.25);
+  key.position.set(-4, 7, 5);
+  fill.position.set(1, 2, -4);
+  const span = Math.max(o.w, o.d, o.h);
+  r.shadowMap.enabled = true;
+  r.shadowMap.type = T.PCFSoftShadowMap;
+  key.castShadow = true;
+  key.shadow.mapSize.set(1024, 1024);
+  Object.assign(key.shadow.camera, {
+    left: -span,
+    right: span,
+    top: span * 1.3,
+    bottom: -span,
+  });
+  key.shadow.normalBias = 0.002 * span;
+  key.shadow.bias = -0.00015;
+  const base = new T.Mesh(
+    new T.PlaneGeometry(30, 30),
+    new T.ShadowMaterial({ opacity: 0.21 }),
+  );
+  base.rotation.x = -pi / 2;
+  base.receiveShadow = true;
+  s.add(
+    model,
+    key,
+    fill,
+    base,
+    new T.HemisphereLight('#fffaff', '#e9d2c0', 1.63),
+  );
+  const canvas = r.domElement;
+  host.replaceChildren(canvas);
+  canvas.setAttribute('aria-label', 'Перетащите для вращения модели');
+  const ctrl = new OrbitControls(camera, canvas);
+  ctrl.enablePan = false;
+  ctrl.maxPolarAngle = pi * 0.493;
+  ctrl.target.set(0, o.h / 2, 0);
+  const draw = () => r.render(s, camera);
+  function size() {
+    const w = host.clientWidth,
+      h = host.clientHeight;
+    if (!w || !h) return;
+    r.setPixelRatio(Math.min(2, devicePixelRatio));
+    r.setSize(w, h, false);
+    camera.aspect = w / h;
+    const d =
+      2.55 *
+      Math.max(
+        Math.hypot(o.w, o.d) / camera.aspect,
+        o.h + 0.4 * o.d + 0.18 * o.w,
+      );
+    ctrl.minDistance = 0.36 * d;
+    ctrl.maxDistance = d * 2;
+    camera.position.set(0.5, 0.4, 1).setLength(d).add(ctrl.target);
+    camera.updateProjectionMatrix();
+    ctrl.update();
+    draw();
+  }
+  const obs = new ResizeObserver(size);
+  obs.observe(host);
+  size();
+  ctrl.addEventListener('change', draw);
+  function clear() {
+    obs.disconnect();
+    ctrl.dispose();
+    canvas.remove();
+    key.shadow.dispose();
+    base.geometry.dispose();
+    base.material.dispose();
+    model.traverse((v) => {
+      if (v.material?.userData.tinted) v.material.dispose();
+      if (
+        v.geometry &&
+        !v.geometry.userData.shared &&
+        ![unit, sphere, cylinder].includes(v.geometry)
+      )
+        v.geometry.dispose();
+    });
+    r.renderLists.dispose();
+  }
+  dialog.addEventListener('close', clear, { once: true });
 }

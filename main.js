@@ -545,7 +545,7 @@ function show() {
               name,
               '<img class="mini" alt="" src="assets/' +
                 k +
-                '.webp">' +
+                '.webp?v=5">' +
                 name +
                 '<small class="end">' +
                 w +
@@ -1218,7 +1218,7 @@ view.onpointerup = (e) => {
   start = null;
 };
 window.onresize = () => {
-  if (mode === 'plan') draw();
+  if (mode === 'plan' && document.body.classList.contains('editing')) draw();
 };
 function download(name, data, type = 'text/plain') {
   let a = document.createElement('a');
@@ -1514,7 +1514,7 @@ file.onchange = async () => {
     if (files.reduce((s, f) => s + f.size, 0) > 40e6)
       throw Error('Размер превышает 40 МБ');
     toast('Разбор файла…');
-    let { read, offers } = await import('./reader.js?v=3');
+    let { read, offers } = await import('./reader.js?v=5');
     if (file.dataset.kind === 'feed') {
       let rows = offers(await files[0].text());
 
@@ -1565,3 +1565,5 @@ export function enter(project, action, product, home, account, persist) {
   if (action === 'build') act('build');
   if (product) add(product);
 }
+
+export { inspectModel } from './scene';

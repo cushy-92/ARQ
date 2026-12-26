@@ -34,10 +34,10 @@ def Xform "Box"
 }
 ''')
 load('pack.usdz',buf.getvalue())
-print('USDZ',p.evaluate('JSON.parse(localStorage.arq3)[0].name'))
+print('USDZ',exported()['name'])
 click('catalog','market')
 p.locator('#file').evaluate("e=>e.dataset.kind='feed'")
 p.locator('#file').set_input_files(dict(name='example.xml',mimeType='application/xml',buffer='''<yml_catalog><shop><offers><offer id="demo"><name>Стол</name><url>https://hoff.ru/example</url><currencyId>RUB</currencyId><price>100</price><param name="Ширина" unit="см">100</param><param name="Глубина" unit="см">40</param><param name="Высота" unit="см">70</param></offer></offers></shop></yml_catalog>'''.encode()))
 p.wait_for_timeout(300)
 print('Feed',p.locator('#toast').text_content())
-assert p.evaluate('JSON.parse(localStorage.arqFeed)[0].w')==1
+assert '1 × 0.4 × 0.7' in p.inner_text('aside')

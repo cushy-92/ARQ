@@ -168,11 +168,10 @@ function toast(t) {
 let db = [],
   P,
   feed = [];
-try {
-  db = JSON.parse(localStorage.arq3 || '[]');
-  P = db.find((p) => p.id === localStorage.activeArq);
-  feed = JSON.parse(localStorage.arqFeed || '[]');
-} catch {}
+let profile,
+  persistChanges,
+  goHome,
+  revision = 0;
 P = P || sample();
 let f = P.floors[P.i],
   mode = '3d',
@@ -193,17 +192,24 @@ let f = P.floors[P.i],
   three,
   saved = true;
 function save() {
-  try {
-    db = [P, ...db.filter((p) => p.id !== P.id)];
-    localStorage.arq3 = JSON.stringify(db);
-    localStorage.activeArq = P.id;
-    saved = true;
-  } catch {
-    saved = false;
-    toast('Не удалось сохранить. Скачайте проект через «Экспорт».');
-  }
+  db = [P, ...db.filter((p) => p.id !== P.id)];
+  profile.projects = db;
+  profile.feed = feed;
+  const seq = ++revision;
+  saved = false;
+  persistChanges()
+    .then(() => {
+      if (seq === revision) {
+        saved = true;
+        let node = $('.saved');
+        if (node) {
+          node.innerHTML = icon('CloudCheck', 18);
+          node.title = 'Сохранено в профиле';
+        }
+      }
+    })
+    .catch(() => toast('Ошибка сохранения. Экспортируйте проект.'));
 }
-save();
 function remember(old = clone(P)) {
   past.push(old);
   if (past.length > 80) past.shift();
@@ -291,7 +297,7 @@ function ui() {
   let flat = mode === 'plan',
     walk = mode === 'walk';
   $('header').innerHTML =
-    '<strong>ARQ</strong><i></i>' +
+    '<button class="homeLogo" data-a="home" title="На главную"><strong>ARQ</strong></button><i></i>' +
     btn(
       'projects',
       '',
@@ -302,7 +308,7 @@ function ui() {
       ? '<span class="saved" title="Сохранено в этом браузере">' +
         icon('CloudCheck', 18) +
         '</span>'
-      : '') +
+      : '<span class="saved" title="Автосохранение"></span>') +
     '<i class="less"></i>' +
     btn('undo', 'Undo2', 'Отменить', '', 'desktop less') +
     btn('redo', 'Redo2', 'Повторить', '', 'desktop less') +
@@ -537,9 +543,9 @@ function show() {
               'add-' + k,
               '',
               name,
-              '<span class="swatch" style="background:' +
-                c +
-                '"></span>' +
+              '<img class="mini" alt="" src="assets/' +
+                k +
+                '.webp">' +
                 name +
                 '<small class="end">' +
                 w +
@@ -1234,6 +1240,13 @@ function add(o) {
   toast('Добавлено. На плане предмет можно перетащить.');
 }
 function act(a) {
+  if (a === 'home') {
+    clear();
+    $('#toast').hidden = true;
+    goHome();
+    return;
+  }
+
   let o = obj();
   if (['3d', 'plan', 'walk', 'render', 'section'].includes(a))
     return change(mode === a && ['render', 'section'].includes(a) ? '3d' : a);
@@ -1391,10 +1404,12 @@ function act(a) {
   render();
 }
 document.onclick = (e) => {
+  if (!document.body.classList.contains('editing')) return;
   let b = e.target.closest('[data-a]');
   if (b) act(b.dataset.a);
 };
 window.onkeydown = (e) => {
+  if (!document.body.classList.contains('editing')) return;
   if (e.target.matches('input,select')) return;
   let a = { Escape: 'select', Delete: 'del', Backspace: 'del', KeyR: 'rotate' }[
     e.code
@@ -1499,10 +1514,10 @@ file.onchange = async () => {
     if (files.reduce((s, f) => s + f.size, 0) > 40e6)
       throw Error('Размер превышает 40 МБ');
     toast('Разбор файла…');
-    let { read, offers } = await import('./reader.js?v=2');
+    let { read, offers } = await import('./reader.js?v=3');
     if (file.dataset.kind === 'feed') {
       let rows = offers(await files[0].text());
-      localStorage.arqFeed = JSON.stringify(rows);
+
       feed = rows;
       commit(() => {
         for (let f of P.floors)
@@ -1529,4 +1544,24 @@ file.onchange = async () => {
     toast('Ошибка импорта. ' + e.message.slice(0, 120));
   }
 };
-render(true);
+
+export { room };
+export function enter(project, action, product, home, account, persist) {
+  profile = account;
+  persistChanges = persist;
+  db = account.projects;
+  feed = account.feed;
+  goHome = home;
+  if (action === 'import') {
+    P = project;
+    f = P.floors[P.i];
+    past = [];
+    future = [];
+    change('plan');
+    act('import');
+    return;
+  }
+  open(project, action === 'build' ? 'plan' : '3d');
+  if (action === 'build') act('build');
+  if (product) add(product);
+}

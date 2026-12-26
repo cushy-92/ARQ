@@ -1,0 +1,437 @@
+import { unlock, account, persist, logout } from './vault';
+import { sample, floor, id, area, library, goods } from './model';
+import {
+  ArrowRight,
+  ArrowLeft,
+  ArrowUpRight,
+  Plus,
+  ScanLine,
+  Box,
+  LayoutGrid,
+  Layers,
+  Heart,
+  LogOut,
+  ChevronRight,
+  Eye,
+  EyeOff,
+  Folder,
+  Armchair,
+  House,
+  Download,
+  Trash2,
+  Check,
+  Search,
+  X,
+  UserRound,
+} from 'lucide';
+const root = document.querySelector('#portal'),
+  esc = (v) =>
+    String(v)
+      .replaceAll('&', '&amp;')
+      .replaceAll('<', '&lt;')
+      .replaceAll('"', '&quot;');
+const ico = (n, s = 20) =>
+  '<svg width="' +
+  s +
+  '" height="' +
+  s +
+  '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">' +
+  n
+    .map(
+      ([t, a]) =>
+        '<' +
+        t +
+        ' ' +
+        Object.entries(a)
+          .map(([k, v]) => k + '="' + v + '"')
+          .join(' ') +
+        '/>',
+    )
+    .join('') +
+  '</svg>';
+const logo = '<span class="logo">ARQ</span>',
+  images = ['light', 'loft', 'linen'],
+  themes = ['Тёплый минимализм', 'Открытое пространство', 'Мягкий свет'];
+let slide = 0,
+  screen = 'home',
+  register = localStorage.getItem('arq.hasProfile') !== '1',
+  studio,
+  group = 0;
+const button = (a, html, cls = '', title = '') =>
+  '<button type="button" class="' +
+  cls +
+  '" data-do="' +
+  a +
+  '" ' +
+  (title ? 'aria-label="' + title + '"' : '') +
+  '>' +
+  html +
+  '</button>';
+function auth() {
+  root.innerHTML = `<div class="auth">
+ <div class="signin">${logo}<form id="credentials">
+ <h1>${register ? 'Создать аккаунт' : 'С возвращением'}</h1>
+ <p>${register ? 'Уже есть аккаунт?' : 'Впервые в ARQ?'} ${button('switch', register ? 'Войти' : 'Зарегистрироваться', 'inline')}</p>
+ ${register ? '<label>Имя<input name="first" autocomplete="given-name" required maxlength="36" placeholder="Как к вам обращаться"></label>' : ''}
+ <label>Электронная почта<input type="email" name="email" required maxlength="140" autocomplete="email" placeholder="name@example.com"></label>
+ <label>Пароль<input name="password" type="password" required autocomplete="${register ? 'new' : 'current'}-password" minlength="8" maxlength="160" placeholder="Минимум 8 символов">${button('eye', ico(Eye), 'eye', 'Показать пароль')}</label>
+ <div role="alert"></div><button class="solid">${register ? 'Зарегистрироваться' : 'Войти'} ${ico(ArrowRight)}</button>
+ <p class="note">Локальный профиль. Проекты хранятся зашифрованными в этом браузере. Восстановления пароля по почте нет.</p>
+ </form></div>
+ <div class="photo"><div class="cover"></div><div class="caption"><div><small>ИНТЕРЬЕРЫ &nbsp; / &nbsp; 0<span></span> — 03</small><h2></h2></div>${button('prev', ico(ArrowLeft), 'circle', 'Предыдущее фото')}${button('next', ico(ArrowRight), 'circle', 'Следующее фото')}</div></div></div>`;
+  picture();
+  root.querySelector('form').onsubmit = async (e) => {
+    e.preventDefault();
+    let form = e.target,
+      fields = new FormData(form),
+      error = form.querySelector('[role=alert]');
+    if (register && !fields.get('first').trim()) {
+      error.textContent = 'Укажите имя';
+      return;
+    }
+    form.querySelectorAll('button').forEach((b) => (b.disabled = true));
+    try {
+      await unlock(
+        fields.get('first')?.trim(),
+        fields.get('email'),
+        fields.get('password'),
+        register,
+      );
+      localStorage.setItem('arq.hasProfile', '1');
+      dashboard();
+    } catch (err) {
+      error.textContent = err.message;
+      form.querySelectorAll('button').forEach((b) => (b.disabled = false));
+    }
+  };
+}
+function picture() {
+  root.querySelector('.cover').style.backgroundImage =
+    'url(assets/' + images[slide] + '.jpg)';
+  root.querySelector('.caption h2').textContent = themes[slide];
+  root.querySelector('.caption small span').textContent = slide + 1;
+}
+function planPreview(p) {
+  let f = p.floors[p.i],
+    pts = f.walls.flatMap((w) => [w.a, w.b]);
+  if (!pts.length) return ico(Layers, 45);
+  let xs = pts.map((p) => p[0]),
+    ys = pts.map((p) => p[1]),
+    x = Math.min(...xs),
+    y = Math.min(...ys),
+    w = Math.max(...xs) - x,
+    d = Math.max(...ys) - y,
+    u = Math.max(w, d, 1) * 0.14;
+  return `<svg width="100%" height="100%" viewBox="${[x - u, y - u, w + 2 * u, d + 2 * u].join(' ')}">${f.rooms.map((r) => '<polygon points="' + r.p.join(' ') + '" fill="#fffdf8"/>').join('')}${f.items.map((o) => '<rect transform="translate(' + o.x + ' ' + o.y + ') rotate(' + o.r + ')" x="' + -o.w / 2 + '" y="' + -o.d / 2 + '" width="' + o.w + '" height="' + o.d + '" fill="' + o.color + '" opacity=".65" rx=".06"/>').join('')}${f.walls.map((o) => '<path d="M' + o.a + 'L' + o.b + '" stroke="#433f36" stroke-linecap="square" stroke-width="' + o.t + '"/>').join('')}</svg>`;
+}
+const pages = [
+  ['home', 'Главная', House],
+  ['projects', 'Проекты', Folder],
+  ['catalog', 'Каталог', Armchair],
+  ['favorites', 'Избранное', Heart],
+];
+function dashboard(page = 'home') {
+  screen = page;
+  document.body.classList.remove('editing');
+  const a = account,
+    list = a.projects,
+    home = page === 'home',
+    title = pages.find((v) => v[0] === page)?.[1] || 'Мой профиль';
+  let content = '';
+  if (home || page === 'projects') {
+    let actions =
+      button('new', ico(Plus) + 'Новый проект', 'solid') +
+      button('upload', ico(ScanLine) + 'Импорт скана', 'glass');
+    if (home)
+      content = `<div class="hero"><small>ARQ &nbsp; / &nbsp; СТУДИЯ ИНТЕРЬЕРА</small><h1>Привет, ${esc(a.name)}</h1><div class="actions">${actions}</div></div>`;
+    content +=
+      `<div class="heading"><h2>${home ? (list.length ? 'Недавние проекты' : 'С чего начать') : 'Мои проекты'}</h2>${home ? button('projects', 'Все проекты ' + ico(ArrowUpRight, 17), 'inline') : '<div class="actions">' + actions + '</div>'}</div><div class="cards">` +
+      list
+        .slice(0, home ? 3 : undefined)
+        .map((p, i) =>
+          button(
+            'open:' + i,
+            '<div class="preview">' +
+              planPreview(p) +
+              '</div><b>' +
+              esc(p.name) +
+              '</b><small>' +
+              p.floors
+                .reduce(
+                  (v, f) => v + f.rooms.reduce((n, r) => n + area(r.p), 0),
+                  0,
+                )
+                .toFixed(1) +
+              ' м² · ' +
+              p.floors.length +
+              ' эт.</small>',
+            'card',
+          ),
+        )
+        .join('') +
+      (!list.length || !home
+        ? button(
+            'demo',
+            '<div class="preview demo"></div><b>Квартира на Неве ' +
+              ico(ArrowUpRight, 17) +
+              '</b><small>Пример · 56,4 м²</small>',
+            'card',
+          ) +
+          button(
+            'studio',
+            '<div class="preview studio"></div><b>Светлая студия ' +
+              ico(ArrowUpRight, 17) +
+              '</b><small>Пример · 34,2 м²</small>',
+            'card',
+          ) +
+          button('new', ico(Plus, 29) + 'Создать проект', 'empty')
+        : '') +
+      '</div>';
+  } else if (page === 'profile') {
+    content =
+      '<h1>Мой профиль</h1><div class="profile"><h2>' +
+      esc(a.name) +
+      '</h2><p>' +
+      esc(a.email) +
+      '</p><p>Проектов в браузере — ' +
+      list.length +
+      '. Перед очисткой данных экспортируйте проекты из редактора.</p>' +
+      button('logout', ico(LogOut) + 'Выйти', 'solid') +
+      '</div>';
+  } else {
+    let all = Object.entries(library)
+      .map(([k, [name, w, d, h, color]]) => ({ name, w, d, h, k, color }))
+      .concat(goods);
+    let filtered = all
+      .map((o, i) => ({ ...o, i }))
+      .filter((o) =>
+        page === 'favorites'
+          ? a.favorites.includes(o.i)
+          : group === 0 || (group === 1 && !o.sku) || (group === 2 && o.sku),
+      );
+    content =
+      '<h1>' +
+      title +
+      '</h1>' +
+      (page === 'catalog'
+        ? '<div class="filters">' +
+          ['Все', 'Модели ARQ', 'Магазины']
+            .map((t, i) =>
+              button('filter:' + i, t, i === group ? 'chosen' : ''),
+            )
+            .join('') +
+          '</div>'
+        : '') +
+      '<div class="cards goods">' +
+      filtered
+        .map(
+          (o) =>
+            '<div class="product">' +
+            button(
+              'pick:' + o.i,
+              '<div class="preview"><img loading="lazy" src="' +
+                (o.sku ? esc(o.img) : 'assets/' + o.k + '.webp') +
+                '" alt="' +
+                esc(o.name) +
+                '"></div><b>' +
+                esc(o.name) +
+                '</b><small>' +
+                [o.w, o.d, o.h].map((v) => Math.round(v * 100)).join(' × ') +
+                ' см' +
+                (o.store ? ' · ' + esc(o.store) : '') +
+                '</small>',
+              'card',
+            ) +
+            button(
+              'like:' + o.i,
+              ico(Heart, 18),
+              'like ' + (a.favorites.includes(o.i) ? 'liked' : ''),
+              'Избранное',
+            ) +
+            '</div>',
+        )
+        .join('') +
+      '</div>' +
+      (!filtered.length
+        ? '<p>Нажмите на сердце рядом с предметом в каталоге, чтобы сохранить его здесь.</p>' +
+          button('catalog', 'Открыть каталог', 'solid')
+        : '');
+  }
+  if (page === 'projects' && localStorage.getItem('arq3') && !a.migrated)
+    content +=
+      '<div class="profile"><p>В этом браузере есть проекты из прежней версии ARQ. Исходные копии останутся в прежнем хранилище без пароля.</p>' +
+      button('migrate', 'Скопировать в профиль', 'solid') +
+      '</div>';
+  root.innerHTML = `<div class="shell"><div class="bar">${button('home', logo, 'brand')}<div class="links">${pages.map(([key, t, i]) => button(key, ico(i, 19) + t, screen === key ? 'current' : '')).join('')}</div>${button('profile', esc(a.name.slice(0, 1).toUpperCase()), 'avatar', 'Мой профиль')}</div><div class="inner">${content}</div></div><dialog></dialog>`;
+  root.scrollTop = 0;
+}
+function dialog(title, html) {
+  const d = root.querySelector('dialog');
+  d.innerHTML =
+    button('dismiss', ico(X), 'dismiss', 'Закрыть') +
+    '<h2>' +
+    title +
+    '</h2>' +
+    html;
+  d.showModal();
+}
+let pending;
+async function enter(p, action, product) {
+  try {
+    studio ??= await import('./studio.js?v=3');
+  } catch {
+    alert(
+      'Не удалось загрузить редактор. Проверьте подключение и обновите страницу.',
+    );
+    return;
+  }
+  if (!document.body.classList.contains('editing'))
+    history.pushState({ studio: true }, '', '#studio');
+  document.body.classList.add('editing');
+  root.innerHTML = '';
+  studio.enter(
+    p,
+    action,
+    product,
+    () => {
+      history.replaceState(null, '', location.pathname + location.search);
+      dashboard();
+    },
+    account,
+    persist,
+  );
+}
+window.onpopstate = () => {
+  if (account && document.body.classList.contains('editing')) dashboard();
+};
+root.addEventListener(
+  'error',
+  (e) => {
+    if (
+      e.target instanceof HTMLImageElement &&
+      e.target.src.startsWith('https://') &&
+      !e.target.src.includes('assets/')
+    )
+      e.target.replaceWith(document.createTextNode('Фото недоступно'));
+  },
+  true,
+);
+root.onclick = async (e) => {
+  let b = e.target.closest('[data-do]');
+  if (!b) return;
+  let [a, i] = b.dataset.do.split(':');
+  i = Number(i);
+  if (a === 'switch') {
+    register = !register;
+    return auth();
+  }
+  if (a === 'eye') {
+    let p = root.querySelector('[name=password]');
+    p.type = p.type === 'text' ? 'password' : 'text';
+    b.innerHTML = ico(p.type === 'text' ? Eye : EyeOff);
+    return;
+  }
+  if (a === 'prev' || a === 'next') {
+    slide = (slide + (a === 'next' ? 1 : 2)) % 3;
+    return picture();
+  }
+  if (!account) return;
+  if (a === 'migrate') {
+    try {
+      const { read } = await import('./reader.js?v=3');
+      const previous = JSON.parse(localStorage.arq3);
+      const copies = await Promise.all(
+        previous.map(
+          async (p) =>
+            (await read([new File([JSON.stringify(p)], 'backup.arq')])).project,
+        ),
+      );
+      account.projects.push(...copies);
+      account.migrated = true;
+      await persist();
+      dashboard('projects');
+    } catch {
+      alert('Не удалось перенести проекты. Исходные данные сохранены.');
+    }
+    return;
+  }
+  if (a === 'logout') return logout().catch((e) => alert(e.message));
+  if (a === 'dismiss') return root.querySelector('dialog').close();
+  if (a === 'filter') {
+    group = i;
+    return dashboard('catalog');
+  }
+  if (a === 'like') {
+    let y = root.scrollTop;
+    account.favorites = account.favorites.includes(i)
+      ? account.favorites.filter((v) => v !== i)
+      : [...account.favorites, i];
+    await persist();
+    dashboard(screen);
+    root.scrollTop = y;
+    return;
+  }
+  if (a === 'pick') {
+    let k = Object.keys(library)[i];
+    pending = k ? { k } : goods[i - Object.keys(library).length];
+    dialog(
+      'Куда добавить?',
+      account.projects
+        .map((p, n) => button('place:' + n, ico(Folder) + esc(p.name)))
+        .join('') +
+        button('furnish', ico(Plus) + 'Новая комната 5 × 4 м', 'solid'),
+    );
+    return;
+  }
+  if (a === 'new') {
+    dialog(
+      'Новый проект',
+      '<form><label>Название<input required maxlength="60" placeholder="Моя квартира" value="Моя квартира"></label><button class="solid">Начать планировку ' +
+        ico(ArrowRight) +
+        '</button></form>',
+    );
+    root.querySelector('form').onsubmit = (ev) => {
+      ev.preventDefault();
+      enter(
+        {
+          name: ev.target.querySelector('input').value.trim() || 'Моя квартира',
+          id: id(),
+          i: 0,
+          floors: [floor()],
+        },
+        'build',
+      );
+    };
+    return;
+  }
+  if (a === 'open' || a === 'place')
+    return enter(account.projects[i], '3d', a === 'place' ? pending : null);
+  if (a === 'upload') return enter(account.projects[0] || sample(), 'import');
+  if (a === 'demo' || a === 'studio' || a === 'furnish') {
+    let p = sample(),
+      f = p.floors[0];
+    if (a === 'studio') {
+      p.name = 'Светлая студия';
+      f.rooms.length = 1;
+      f.walls = f.walls.filter((_, i) => [0, 5, 6, 7, 8].includes(i));
+      f.walls[3].holes = [];
+      f.walls[4].holes = [];
+      f.walls[3].cut = f.walls[4].cut = true;
+      f.items = f.items.filter((o) => o.x < 5.7);
+    }
+    if (a === 'furnish') {
+      const { room } = await import('./studio.js?v=3');
+      p.name = 'Новая комната';
+      p.floors = [floor()];
+      room(p.floors[0], [
+        [0, 0],
+        [5, 0],
+        [5, 4],
+        [0, 4],
+      ]);
+    }
+    return enter(p, '3d', a === 'furnish' ? pending : null);
+  }
+  dashboard(a);
+};
+auth();

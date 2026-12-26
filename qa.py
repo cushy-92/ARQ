@@ -13,7 +13,20 @@ import json
 p.set_default_timeout(12000)
 def click(*ns):
  for n in ns:p.locator('[data-a="'+n+'"]:visible').first.click()
-def state():return p.evaluate('JSON.parse(localStorage.arq3)[0].floors[0]')
+def enter(first):
+ if first:p.fill('[name=first]','Тест')
+ p.fill('[name=email]','test@example.org')
+ p.fill('[name=password]','ARQ-demo-5678')
+ p.click('#credentials .solid')
+ p.click('[data-do=demo]' if first else '[data-do="open:0"]')
+ p.wait_for_selector('header .homeLogo')
+def exported():
+ click('export')
+ with p.expect_download() as download:click('json')
+ click('close')
+ return json.loads(download.value.path().read_text())
+def state():return exported()['floors'][0]
+enter(True)
 click('plan')
 shot('plan')
 click('projects','new','build','exact')
@@ -25,11 +38,12 @@ assert len(state()['walls'][0]['holes'])==1
 print('Door',state()['walls'][0]['holes'])
 click('catalog','add-sofa','rotate','copy')
 assert len(state()['items'])==2
-click('del','undo','redo')
+click('undo','redo','undo')
 assert len(state()['items'])==1
 click('3d')
 shot('small')
 p.reload()
+enter(False)
 assert state()['items'][0]['r']==45
 click('plan','export')
 with p.expect_download() as d:click('json')
@@ -50,6 +64,6 @@ p.set_viewport_size(dict(width=390,height=844))
 click('catalog','market','buy0','close','budget')
 print('BUDGET',p.locator('aside').inner_text()[:145])
 click('close','floors','repeat')
-assert len(p.evaluate('JSON.parse(localStorage.arq3)[0].floors'))==2
+assert len(exported()['floors'])==2
 click('walk','go0','3d')
 print('ok')

@@ -1,7 +1,8 @@
 import * as T from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { bounds, dist, angle } from './model';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { bounds, dist, angle, library } from './model';
 const V = T.Vector3,
   pi = Math.PI,
   black = '#282621',
@@ -125,6 +126,68 @@ function shade(g, x, y, z, w, d) {
   o.rotation.x = -pi / 2;
   o.castShadow = false;
 }
+
+const originals = {
+  sofa: 'sofa_02',
+  seat: 'dining_chair_02',
+  table: 'dining_table',
+  chair: 'mid_century_lounge_chair',
+  plant: 'potted_plant_01',
+  round: 'modern_coffee_table_01',
+  night: 'side_table_01',
+  lounge: 'modern_arm_chair_01',
+};
+const cache = {},
+  loader = new GLTFLoader();
+export async function furnish(g, o) {
+  const k = o.k;
+  if (!originals[k] || o.sku) {
+    furniture(g, o);
+    return;
+  }
+  try {
+    const source = await (cache[k] ??= loader.loadAsync(
+      './assets/' + originals[k] + '.glb',
+    ));
+    let obj = source.scene.clone(true);
+    if (k === 'table') {
+      const cloth = obj.getObjectByName('dining_table_cloth');
+      if (cloth) cloth.removeFromParent();
+    }
+
+    obj.traverse((v) => {
+      if (v.isMesh) {
+        v.castShadow = v.receiveShadow = true;
+        v.geometry.userData.shared = true;
+        if (k === 'sofa' || k === 'seat') {
+          v.material = v.material.clone();
+          v.material.color.setRGB(3.1, 2.4, 1.9);
+          v.material.userData.tinted = true;
+        }
+        if (o.color !== library[k][4]) {
+          v.material = v.material.clone();
+          v.material.color.set(o.color);
+          v.material.userData.tinted = true;
+        }
+      }
+    });
+    let wrapper = new T.Group();
+    wrapper.add(obj);
+    const bb = new T.Box3().setFromObject(wrapper, true),
+      dim = bb.getSize(new V());
+    if ((k === 'sofa' || k === 'table') && dim.z > dim.x)
+      wrapper.rotation.y = pi / 2;
+    const rotated = new T.Box3().setFromObject(wrapper, true),
+      size = rotated.getSize(new V()),
+      center = rotated.getCenter(new V());
+    wrapper.position.set(-center.x, -rotated.min.y, -center.z);
+    g.scale.set(o.w / size.x, o.h / size.y, o.d / size.z);
+    g.add(wrapper);
+  } catch (e) {
+    console.warn('GLB', k, e);
+    furniture(g, o);
+  }
+}
 function furniture(g, o) {
   const { k, color: c } = o,
     B = (...args) => box(g, ...args),
@@ -180,7 +243,8 @@ function furniture(g, o) {
         0.018 * Math.sin(z * 30 + x * 2) +
         0.012 * Math.cos(z * 51 + x * 4) +
         0.007 * Math.cos(x * 17 + z * 28);
-      pos.setXYZ(i,
+      pos.setXYZ(
+        i,
         Math.sign(x) *
           (Math.min(Math.abs(x), 0.915) +
             0.107 * (1 - Math.exp(-drop * 15)) +
@@ -266,7 +330,20 @@ function furniture(g, o) {
   } else if (k === 'lamp') {
     C(black, 0, 0.025, 0, 0.38, 0.05);
     C(black, 0, 0.72, 0, 0.032, 1.4);
-    S(c, 0, 1.54, 0, 0.48, 0.45, 0.48);
+    mesh(
+      g,
+      new T.CylinderGeometry(0.16, 0.24, 0.31, 64),
+      c,
+      0,
+      1.52,
+      0,
+      1,
+      1,
+      1,
+      'fabric',
+    );
+    C('#ad8648', 0, 1.348, 0, 0.069, 0.156);
+    C('#ad8648', 0, 0.052, 0, 0.18, 0.023);
   } else if (k === 'plant') {
     C('#cdbda6', 0, 0.22, 0, 0.46, 0.44);
     C('#403326', 0, 0.444, 0, 0.43, 0.01);
@@ -306,16 +383,68 @@ function furniture(g, o) {
     B('#393932', -0.23, 0.36, 0.055, 0.46, 0.47, 0.01);
     B('#bcac93', 0.22, 0.21, 0.06, 0.44, 0.17, 0.01);
   } else if (k === 'stairs') {
-    for (let i = 0; i < 16; i++) B(c, 0, (i + 1) / 32, i, 1, (i + 1) / 16, 1);
-  } else if (['sink', 'bath', 'toilet'].includes(k)) {
-    let u = k === 'bath' ? 1.75 : 0.7;
-    B(k === 'sink' ? wood : c, 0, 0.33, 0, u, 0.65, 0.76, 0.1);
-    B(c, 0, 0.67, 0, u, 0.15, 0.76, 0.073);
-    B('#c7cbc7', 0, 0.75, 0, u - 0.14, 0.018, 0.56, 0.009);
-    C('#57534c', 0, 0.764, 0, 0.06, 0.012);
-    if (k !== 'toilet') {
-      C(black, 0, 0.86, -0.325, 0.034, 0.25);
-      B(black, 0, 0.98, -0.25, 0.04, 0.04, 0.17);
+    for (let i = 0; i < 16; i++) {
+      B(c, 0, 0.175 * i, i * 0.25, 1, 0.05, 0.255, 0.008, 'wood');
+      if (i % 2 === 0) C(black, 0.47, 0.175 * i + 0.45, i * 0.25, 0.025, 0.92);
+    }
+    B(black, 0.47, 2.22, 1.87, 0.05, 0.05, 4.6, 0.01).rotation.x = -0.61;
+    for (let a of pair)
+      B(black, a * 0.32, 1.19, 1.87, 0.09, 0.19, 4.61, 0.01).rotation.x = -0.61;
+  } else if (['bath', 'sink', 'toilet'].includes(k)) {
+    let bath = k === 'bath',
+      toilet = k === 'toilet',
+      u = bath ? 1.73 : toilet ? 0.4 : 0.55,
+      d = bath ? 0.77 : toilet ? 0.58 : 0.37,
+      h = bath ? 0.54 : toilet ? 0.39 : 0.17,
+      y = k === 'sink' ? 0.68 : 0;
+    let profile = [
+      [0, 0],
+      [0.34, 0],
+      [0.386, 0.025],
+      [0.43, 0.14],
+      [0.476, 0.5],
+      [0.5, 0.92],
+      [0.5, 0.99],
+      [0.488, 1],
+      [0.454, 1],
+      [0.445, 0.97],
+      [0.425, 0.62],
+      [0.38, 0.33],
+      [0.31, 0.23],
+      [0.25, 0.21],
+      [0, 0.21],
+    ];
+    let bowl = new T.LatheGeometry(
+      profile.map(([r, y]) => new T.Vector2(r, y)),
+      64,
+    );
+    mesh(g, bowl, c, 0, y, 0, u, h, d);
+    C('#655d54', 0, y + 0.217 * h, 0, 0.047, 0.01);
+    if (toilet) {
+      B(c, 0, 0.24, -0.24, 0.39, 0.45, 0.2, 0.05);
+      C('#dededb', 0, 0.405, 0.02, 0.394, 0.021, 0.526);
+      C(c, 0, 0.424, 0.02, 0.398, 0.024, 0.529);
+    } else {
+      let x = bath ? 0.31 : 0;
+      C(black, x, y + h * 0.68, -d * 0.54, 0.024, h * 0.64 + 0.21);
+      B(black, x, y + h + 0.09, -d * 0.54 + 0.062, 0.024, 0.025, 0.15, 0.01);
+      C(black, x, y + h + 0.07, -d * 0.54 + 0.127, 0.024, 0.044);
+    }
+    if (k === 'sink') {
+      B(wood, 0, 0.346, 0, 0.8, 0.68, 0.5, 0.015, 'wood');
+      for (let j = 0; j < 2; j++)
+        B(
+          '#ac7957',
+          0,
+          0.193 + j * 0.312,
+          0.25,
+          0.79,
+          0.3,
+          0.03,
+          0.008,
+          'wood',
+        );
+      B('#e4dfd5', 0, 0.68, 0, 0.826, 0.04, 0.528, 0.01);
     }
   } else if (k === 'kitchen') {
     B(wood, 0, 0.46, 0, 3.3, 0.9, 0.6);
@@ -323,8 +452,18 @@ function furniture(g, o) {
     B('#f2eade', 0, 0.94, 0, 3.34, 0.075, 0.68, 0.01);
     for (let i = 0; i < 6; i++) {
       let x = (i - 2.5) * 0.55;
-      B(c, x, 0.48, 0.305, 0.541, 0.82, 0.05);
-      B(c, x, 2.06, -0.08, 0.541, 0.85, 0.46);
+      if (i === 4) {
+        B(black, x, 0.48, 0.305, 0.541, 0.82, 0.055, 0.01);
+        B('#424143', x, 0.422, 0.34, 0.45, 0.43, 0.018, 0.006);
+        for (let a of pair)
+          C('#bdb5ab', x + 0.19 * a, 0.798, 0.35, 0.052, 0.04).rotation.x =
+            pi / 2;
+      } else {
+        for (let j = 0; j < 3; j++)
+          B(c, x, 0.203 + j * 0.277, 0.305, 0.541, 0.266, 0.05, 0.005, 'wood');
+      }
+      B('#ded3bf', x, 2.06, -0.08, 0.545, 0.85, 0.46, 0.006);
+      B('#fff1bd', x, 1.626, 0.081, 0.54, 0.016, 0.028);
       B('#4b3828', x, 0.815, 0.34, 0.41, 0.018, 0.018);
     }
     B(black, 0.86, 0.985, 0, 0.69, 0.02, 0.5);
@@ -335,12 +474,24 @@ function furniture(g, o) {
     C(black, -0.87, 1.14, -0.212, 0.03, 0.35);
     B(black, -0.87, 1.31, -0.115, 0.035, 0.038, 0.2);
   } else if (k === 'tv') {
-    B(c, 0, 0.26, 0, 2, 0.52, 0.42);
+    B(c, 0, 0.26, 0, 2, 0.45, 0.42, 0.012, 'wood');
+    for (let i = 0; i < 4; i++)
+      B(c, (i - 1.5) * 0.5, 0.26, 0.221, 0.492, 0.421, 0.024, 0.006, 'wood');
+    B(black, 0, 0.55, -0.12, 0.34, 0.18, 0.065);
     B('#18191a', 0, 1.15, -0.14, 1.58, 0.9, 0.05);
   } else {
     B(c, 0, 0.49, 0, 1, 0.98, 0.6, 0.015);
-    if (k === 'fridge') B(black, 0, 0.34, 0.302, 1, 0.012, 0.01);
-    else for (let a of pair) B(black, a * 0.03, 0.47, 0.31, 0.009, 0.29, 0.02);
+    if (k === 'fridge') {
+      B(black, 0, 0.49, 0.302, 0.96, 0.96, 0.01);
+      B(c, 0, 0.168, 0.323, 0.995, 0.318, 0.041, 0.016);
+      B(c, 0, 0.656, 0.323, 0.995, 0.634, 0.041, 0.016);
+      B(black, -0.34, 0.6, 0.35, 0.062, 0.27, 0.021, 0.009);
+      B('#ddd', -0.34, 0.68, 0.363, 0.04, 0.011, 0.004);
+    } else
+      for (let a of pair) {
+        B(c, a * 0.25, 0.5, 0.31, 0.492, 0.94, 0.045, 0.009, 'wood');
+        B(black, a * 0.035, 0.47, 0.35, 0.01, 0.28, 0.025);
+      }
   }
   let bb = new T.Box3().setFromObject(g),
     size = bb.getSize(new V()),
@@ -452,7 +603,12 @@ export function engine(el, zoomed) {
     ctrl.object = m === 'render' ? perspective : cam;
     ctrl.enabled = m !== 'walk';
     group.traverse((o) => {
-      if (o.geometry && ![unit, cylinder, sphere].includes(o.geometry))
+      if (o.material?.userData.tinted) o.material.dispose();
+      if (
+        o.geometry &&
+        !o.geometry.userData.shared &&
+        ![unit, cylinder, sphere].includes(o.geometry)
+      )
         o.geometry.dispose();
     });
     group.clear();
@@ -594,7 +750,12 @@ export function engine(el, zoomed) {
     }
     for (let o of f.items) {
       let g = new T.Group();
-      furniture(g, o);
+      furnish(g, o).then(() => {
+        if (g.parent === group) {
+          if (sel === o.id) group.add(new T.BoxHelper(g, 0x3563ff));
+          draw();
+        }
+      });
       g.userData.id = o.id;
       g.rotation.y = (-o.r * pi) / 180;
       g.position.set(o.x, o.z, o.y);
@@ -607,7 +768,6 @@ export function engine(el, zoomed) {
         sh.userData.shadowOf = o.id;
         group.add(sh);
       }
-      if (sel === o.id) group.add(new T.BoxHelper(g, 0x3563ff));
     }
     resize();
   }

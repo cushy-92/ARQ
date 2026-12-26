@@ -547,3 +547,23 @@ aside > button:has(svg) {
     display: flex;
   }
 }
+body {
+  --blue: #44563f;
+}
+aside button:has(.mini) {
+  height: 62px;
+  padding: 4px 10px;
+  font-size: 13px;
+  text-align: left;
+  white-space: normal;
+}
+aside .mini {
+  width: 55px;
+  height: 53px;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+aside button:has(.mini) small {
+  white-space: nowrap;
+  font-size: 11px;
+}

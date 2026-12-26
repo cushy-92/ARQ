@@ -1,3 +1,6 @@
+import { openBudget } from './budget';
+import { controls } from './objects/collection';
+import { openPlans, validMove } from './plans';
 import {
   MousePointer2,
   Hand,
@@ -482,7 +485,7 @@ const fields = (s) => '<div class="fields">' + s + '</div>',
 document.addEventListener(
   'error',
   (e) => {
-    if (e.target instanceof HTMLImageElement)
+    if (e.target instanceof HTMLImageElement && e.target.closest('aside'))
       e.target.replaceWith(
         document.createTextNode('Фото доступно по ссылке магазина · '),
       );
@@ -499,7 +502,9 @@ function product(o) {
     link(o) +
     '<p>' +
     esc(o.date) +
-    ' · Наличие уточняйте в магазине. Приближённая модель.</p>'
+    ' · ' +
+    esc(o.stock || 'Наличие уточняйте в магазине') +
+    '. Приближённая модель.</p>'
   );
 }
 function sums() {
@@ -575,7 +580,7 @@ function show() {
               name,
               '<img class="mini" alt="" src="assets/' +
                 k +
-                '.webp?v=8">' +
+                '.webp?v=9">' +
                 name +
                 '<small class="end">' +
                 w +
@@ -631,7 +636,7 @@ function show() {
     title = 'Экспорт';
     s =
       B('json', 'FileJson', 'ARQ', 'Проект ARQ') +
-      B('svg', 'PanelTop', 'SVG', 'Чертёж SVG') +
+      B('svg', 'PanelTop', 'SVG', 'SVG с данными этажа') +
       B('csv', 'Calculator', 'CSV', 'Смета CSV') +
       (mode === 'plan' ? '' : B('png', 'Image', 'PNG', 'Снимок PNG'));
   }
@@ -639,7 +644,7 @@ function show() {
     title = 'Импорт';
     s =
       B('load', 'Upload', 'Выбрать файлы', 'Выбрать файлы', 'primary') +
-      '<p>ARQ, RoomPlan JSON, GLB, GLTF с файлами .bin, OBJ, PLY, USDZ. До 40 МБ. Создаётся новый проект.</p><h3>Для геометрии без разметки</h3><label>Вертикальная ось<select id="axis"><option>Y</option><option>Z</option></select></label>' +
+      '<p>ARQ, SVG из ARQ, DXF (LINE и прямые LWPOLYLINE), RoomPlan JSON, GLB, GLTF с файлами .bin, OBJ, PLY, USDZ. До 40 МБ. Создаётся новый проект.</p><h3>Для геометрии без разметки</h3><label>Вертикальная ось<select id="axis"><option>Y</option><option>Z</option></select></label>' +
       field('factor', 'Метров в единице модели', 1) +
       '<p>По точкам строится габаритный прямоугольник. В сетках ищем вертикальные плоскости внутри него. Проверьте масштаб и высоту. Окна и двери переносятся из разметки RoomPlan. Для iPhone используйте внешний сканер с экспортом RoomPlan.</p>';
   }
@@ -653,6 +658,13 @@ function show() {
       '</h2><p>Все этажи · без цены ' +
       missing +
       ' шт. Отделка и монтаж не учтены.</p>' +
+      B(
+        'variants',
+        'Layers',
+        'Варианты интерьера',
+        'Подобрать под бюджет',
+        'primary',
+      ) +
       B('csv', 'Download', 'CSV', 'Список покупок') +
       a
         .map(
@@ -676,6 +688,7 @@ function show() {
   if (panel === 'properties' && o) {
     title = o.name || o.k || 'Стена';
     let F = (k, t) => field(k, t, o[k]);
+    if (o.k) s += controls(o, true);
     if (o.name) s += field('name', 'Название', o.name, 'text');
     if (o.p)
       s +=
@@ -741,6 +754,11 @@ function show() {
     if (!o.w)
       s += B('del', 'Trash2', 'Удалить', o.p ? 'Удалить пол' : 'Удалить');
   }
+  if (
+    ['build', 'doors', 'floors'].includes(panel) ||
+    (panel === 'properties' && (o?.a || (o && host(o))))
+  )
+    s += B('planTools', 'Layers', 'Обмеры', 'Обмеры и проверка');
   aside.innerHTML =
     row('<h2>' + esc(title) + '</h2>' + B('close', 'X', 'Закрыть', '', 'end')) +
     s;
@@ -1021,6 +1039,8 @@ function snapped(p, skip) {
   );
 }
 function vertex(old, p) {
+  if (!validMove(f, old, p))
+    return toast('Проверьте длину стен и расположение проёмов');
   for (let w of f.walls)
     for (let k of ['a', 'b']) if (dist(old, w[k]) < 0.001) w[k] = p;
   for (let r of f.rooms) r.p = r.p.map((a) => (dist(a, old) < 0.001 ? p : a));
@@ -1211,9 +1231,18 @@ function stopMove() {
   }
 }
 view.onpointercancel = stopMove;
-let start;
+function toggle(o, key) {
+  if (!o) return;
+  remember();
+  const flags = (o.mechanisms ??= {});
+  flags[key] = !flags[key];
+  save();
+  ui();
+  if (mode !== 'plan') three?.play(o.id, key, flags[key]);
+}
+let start, origin;
 view.onpointerdown = (e) => {
-  start = [e.clientX, e.clientY];
+  origin = start = [e.clientX, e.clientY];
 };
 view.onpointermove = (e) => {
   if (
@@ -1248,6 +1277,14 @@ view.onpointermove = (e) => {
   }
 };
 view.onpointerup = (e) => {
+  if (mode === 'walk' && start && dist(origin, [e.clientX, e.clientY]) < 5) {
+    const hit = three.part(e);
+    if (hit)
+      toggle(
+        f.items.find((o) => o.id === hit[0]),
+        hit[1],
+      );
+  }
   stopMove();
   if (
     start &&
@@ -1282,6 +1319,8 @@ function add(o, fromPortal = false) {
   toast('Добавлено. На плане предмет можно перетащить.');
 }
 function act(a) {
+  if (a === 'planTools')
+    return openPlans({ project: P, commit, clear, selected: obj(), toast });
   if (a === 'cinema' || a === 'restore') {
     document.body.classList.toggle('cinema', a === 'cinema');
     return;
@@ -1296,6 +1335,17 @@ function act(a) {
   }
 
   let o = obj();
+  if (a === 'variants')
+    return openBudget({
+      project: P,
+      feed,
+      commit,
+      close: () => {
+        clear();
+        ui();
+      },
+    });
+  if (a.startsWith('joint-')) return toggle(o, a.slice(6));
   if (['3d', 'plan', 'walk', 'render', 'section'].includes(a))
     return change(mode === a && ['render', 'section'].includes(a) ? '3d' : a);
   if (a === 'undo' || a === 'redo') return history(a === 'undo');
@@ -1401,7 +1451,8 @@ function act(a) {
       o.cut = !o.cut;
     });
   if (a === 'rotate' && o?.w) return commit(() => (o.r = (o.r + 45) % 360));
-  if (a === 'copy' && o?.w) return add({ ...o, x: o.x + 0.3, y: o.y + 0.3 });
+  if (a === 'copy' && o?.w)
+    return add({ ...clone(o), x: o.x + 0.3, y: o.y + 0.3 });
   if (a === 'del' && o)
     return commit(() => {
       for (let k of ['walls', 'rooms', 'items'])
@@ -1432,7 +1483,16 @@ function act(a) {
     );
   if (a === 'svg') {
     change('plan');
-    return download('svg', plan.outerHTML, 'image/svg+xml');
+    const svg = plan.cloneNode(true),
+      meta = document.createElementNS('http://www.w3.org/2000/svg', 'metadata');
+    meta.setAttribute('id', 'arq-plan');
+    meta.textContent = JSON.stringify({
+      ...P,
+      floors: [{ ...f, cloud: undefined, trace: false }],
+      i: 0,
+    });
+    svg.prepend(meta);
+    return download('svg', svg.outerHTML, 'image/svg+xml');
   }
   if (a === 'png') return download('png', three.photo(), 'url');
   if (a === 'load' || a === 'feed') {
@@ -1616,7 +1676,7 @@ file.onchange = async () => {
     if (files.reduce((s, f) => s + f.size, 0) > 40e6)
       throw Error('Размер превышает 40 МБ');
     toast('Разбор файла…');
-    let { read, offers } = await import('./reader.js?v=8');
+    let { read, offers } = await import('./reader.js?v=9');
     if (file.dataset.kind === 'feed') {
       let rows = offers(await files[0].text());
 
@@ -1628,6 +1688,8 @@ file.onchange = async () => {
             if (found) {
               o.price = found.price;
               o.date = found.date;
+              o.stock = found.stock;
+              o.unavailable = found.unavailable;
             }
           }
       });
@@ -1640,7 +1702,7 @@ file.onchange = async () => {
       +$('[data-key=factor]').value,
     );
     open(project);
-    toast(message);
+    toast(message + ' · Проверка размеров в разделе «Этажи → Обмеры»');
   } catch (e) {
     console.error(e);
     toast('Ошибка импорта. ' + e.message.slice(0, 120));

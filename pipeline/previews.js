@@ -9,7 +9,7 @@ let r = new T.WebGLRenderer({
 });
 r.setSize(520, 410);
 const camera = new T.OrthographicCamera(-1, 1, 1, -1, 0.01, 100);
-window.photos = async () => {
+window.photos = async (interactive) => {
   let out = {};
   const hdr = await new HDRLoader().loadAsync('./assets/interior.hdr');
   hdr.mapping = T.EquirectangularReflectionMapping;
@@ -18,7 +18,7 @@ window.photos = async () => {
   r.shadowMap.enabled = true;
   r.shadowMap.type = T.PCFSoftShadowMap;
 
-  for (let k of Object.keys(library)) {
+  for (let k of interactive?["cab","desk"]:Object.keys(library)) {
     let g = new T.Group(),
       s = new T.Scene(),
       o = item(k, 0, 0);
@@ -59,7 +59,7 @@ window.photos = async () => {
   }
   let el = document.querySelector('div'),
     three = engine(el, () => {});
-  for (let k of ['demo', 'studio']) {
+  for (let k of interactive?[]:['demo', 'studio']) {
     let f = sample().floors[0];
     if (k === 'studio') {
       f.rooms.length = 1;

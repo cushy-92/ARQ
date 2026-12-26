@@ -1,3 +1,4 @@
+import { controls, updateButton } from './objects/collection';
 function preference(name) {
   try {
     return localStorage.getItem(name);
@@ -403,8 +404,10 @@ function dashboard(page = 'home') {
             '">' +
             button(
               'pick:' + o.i,
-              '<div class="preview"><img loading="lazy" src="' +
-                (o.sku ? esc(o.img) : 'assets/' + o.k + '.webp?v=8') +
+              '<div class="preview"><img data-kind="' +
+                o.k +
+                '" loading="lazy" src="' +
+                (o.sku ? esc(o.img) : 'assets/' + o.k + '.webp?v=9') +
                 '" alt="' +
                 esc(o.name) +
                 '"></div><b>' +
@@ -412,7 +415,13 @@ function dashboard(page = 'home') {
                 '</b><small>' +
                 [o.w, o.d, o.h].map((v) => Math.round(v * 100)).join(' × ') +
                 ' см' +
-                (o.store ? ' · ' + esc(o.store) : '') +
+                (o.store
+                  ? ' · ' +
+                    esc(o.store) +
+                    ' · ' +
+                    o.price.toLocaleString('ru-RU') +
+                    ' ₽'
+                  : '') +
                 '</small>',
               'card',
             ) +
@@ -453,7 +462,7 @@ function dialog(title, html) {
 let pending;
 async function enter(p, action, product) {
   try {
-    studio ??= await import('./studio.js?v=8');
+    studio ??= await import('./studio.js?v=9');
   } catch {
     alert(
       'Не удалось загрузить редактор. Проверьте подключение и обновите страницу.',
@@ -487,8 +496,13 @@ root.addEventListener(
       e.target instanceof HTMLImageElement &&
       e.target.src.startsWith('https://') &&
       !e.target.src.includes('assets/')
-    )
-      e.target.replaceWith(document.createTextNode('Фото недоступно'));
+    ) {
+      const k = e.target.dataset.kind;
+      if (k && Object.hasOwn(library, k)) {
+        e.target.src = 'assets/' + k + '.webp?v=9';
+        e.target.parentElement?.classList.add('approx');
+      } else e.target.replaceWith(document.createTextNode('Фото недоступно'));
+    }
   },
   true,
 );
@@ -517,7 +531,7 @@ root.onclick = async (e) => {
   if (!account) return;
   if (a === 'migrate') {
     try {
-      const { read } = await import('./reader.js?v=8');
+      const { read } = await import('./reader.js?v=9');
       const previous = JSON.parse(localStorage.arq3);
       const copies = await Promise.all(
         previous.map(
@@ -556,7 +570,7 @@ root.onclick = async (e) => {
   }
   if (a === 'pick') {
     let k = Object.keys(library)[i];
-    pending = k ? { k } : goods[i - Object.keys(library).length];
+    pending = k ? { k } : { ...goods[i - Object.keys(library).length] };
     const product = k ? item(k, 0, 0) : pending;
     const palette = [
       'bed',
@@ -600,7 +614,9 @@ root.onclick = async (e) => {
         product.price.toLocaleString('ru-RU') +
         ' ₽ · ' +
         esc(product.date) +
-        '<br>Наличие не проверено</p><a class="sourceLink" href="' +
+        '<br>' +
+        esc(product.stock || 'Наличие не проверено') +
+        '</p><a class="sourceLink" href="' +
         esc(product.url) +
         '" target="_blank" rel="noopener noreferrer">Карточка магазина ↗</a>'
       : '';
@@ -614,6 +630,7 @@ root.onclick = async (e) => {
         (k ? 'Модель ARQ' : 'Приближённая модель · не оригинал магазина') +
         '</p>' +
         options +
+        controls(product) +
         details +
         '<h3>Добавить в проект</h3>' +
         account.projects
@@ -624,6 +641,14 @@ root.onclick = async (e) => {
     const host = root.querySelector('.turntable');
     const swatches = root.querySelectorAll('.tones button');
     let tint;
+    const current = pending;
+    for (const btn of root.querySelectorAll('[data-part]'))
+      btn.onclick = () => {
+        const key = btn.dataset.part,
+          flags = (current.mechanisms ??= {});
+        updateButton(btn, (flags[key] = !flags[key]));
+        tint?.play(key, flags[key]);
+      };
     swatches.forEach(
       (sw, j) =>
         (sw.onclick = () => {
@@ -635,10 +660,12 @@ root.onclick = async (e) => {
         }),
     );
     try {
-      const mod = await import('./studio.js?v=8');
+      const mod = await import('./studio.js?v=9');
       if (host.isConnected && host.closest('dialog').open) {
         tint = await mod.inspectModel(host, product);
-        if (host.isConnected && pending?.color) tint?.(pending.color);
+        if (host.isConnected && current.color) tint?.(current.color);
+        for (const [k, v] of Object.entries(current.mechanisms || {}))
+          tint?.play(k, v);
       }
     } catch {
       host.textContent = 'Не удалось открыть 3D';
@@ -682,7 +709,7 @@ root.onclick = async (e) => {
       f.items = f.items.filter((o) => o.x < 5.7);
     }
     if (a === 'furnish') {
-      const { room } = await import('./studio.js?v=8');
+      const { room } = await import('./studio.js?v=9');
       p.name = 'Новая комната';
       p.floors = [floor()];
       room(p.floors[0], [

@@ -1,3 +1,4 @@
+import { collection, url, mechanisms } from './objects/collection';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
@@ -160,7 +161,10 @@ function applyTint(mat, k, color) {
     return;
   }
   mat.color.set(color);
-  if (mat.name.includes('walnut')) mat.color.multiplyScalar(3.2);
+  if (mat.name.includes('walnut')) {
+    mat.color.multiplyScalar(3.2);
+    if (collection[k]) mat.color.multiply(new T.Color(0.58, 0.8, 0.98));
+  }
   if (['sofa', 'seat', 'daybed', 'lounge'].includes(k)) {
     mat.defines = {
       ...mat.defines,
@@ -185,7 +189,7 @@ const originals = {
 let lightProbe, materials;
 function studioLight() {
   return (lightProbe ??= new HDRLoader()
-    .loadAsync('./assets/interior.hdr')
+    .loadAsync(url('./assets/interior.hdr'))
     .then((tex) => {
       tex.mapping = T.EquirectangularReflectionMapping;
       return tex;
@@ -201,7 +205,7 @@ async function fabrics() {
     materials = Promise.all(
       ['weave', 'boards', 'oak-n', 'stucco'].map(async (name) => {
         const tex = await new T.TextureLoader().loadAsync(
-          './assets/' + name + '.webp',
+          url('./assets/' + name + '.webp'),
         );
         tex.wrapS = tex.wrapT = T.RepeatWrapping;
         tex.anisotropy = 4;
@@ -222,7 +226,8 @@ async function asset(key) {
     (matchMedia('(pointer:coarse)').matches || innerWidth < 740) &&
     ['arq_bed', 'arq_modular', 'arq_curtains'].includes(key);
   const source = await loader.loadAsync(
-    './assets/' + (compact ? 'mobile/' : '') + key + '.glb',
+    collection[key.slice(4)]?.model ||
+      url('./assets/' + (compact ? 'mobile/' : '') + key + '.glb'),
   );
   if (key.startsWith('arq_')) {
     const [weave, grain, normal, stone] = await fabrics(),
@@ -241,6 +246,8 @@ async function asset(key) {
         m.normalMap = normal;
         m.normalScale.setScalar(0.15);
         m.color.multiplyScalar(3.2);
+        if (collection[key.slice(4)])
+          m.color.multiply(new T.Color(0.58, 0.8, 0.98));
       } else if (m.name === 'travertine' && stone) {
         m.normalMap = stone;
         m.normalScale.setScalar(0.13);
@@ -294,6 +301,7 @@ export async function furnish(g, o) {
     wrapper.position.set(-center.x, -rotated.min.y, -center.z);
     g.scale.set(o.w / size.x, o.h / size.y, o.d / size.z);
     g.add(wrapper);
+    g.motion = mechanisms(obj, source.animations, o);
   } catch (e) {
     cache.delete(key);
     console.warn('GLB', k, e);
@@ -909,6 +917,28 @@ export function engine(el, zoomed) {
     return r;
   }
   return {
+    play(id, key, on) {
+      const g = group.children.find((v) => v.userData.id === id);
+      g?.motion?.joints[key]?.(on, () => {
+        if (!g.parent) return false;
+        R.shadowMap.needsUpdate = true;
+        draw();
+      });
+    },
+    part(e) {
+      let node = ray(e)
+        .intersectObject(group)
+        .find((hit) => !hit.object.userData.shadowOf)?.object;
+      const names = [];
+      while (node) {
+        names.push(node.name);
+        if (node.motion) {
+          const key = names.map((n) => node.motion.names[n]).find(Boolean);
+          if (key) return [node.userData.id, key];
+        }
+        node = node.parent;
+      }
+    },
     slide(o) {
       R.shadowMap.needsUpdate = true;
       for (let g of group.children)
@@ -987,15 +1017,18 @@ export function engine(el, zoomed) {
 
 // One reusable renderer for the catalogue. It never mutates the project camera.
 let previewRenderer;
-export async function inspectModel(host, o) {
+export async function inspectModel(host, o, signal) {
   const dialog = host.closest('dialog'),
     model = new T.Group();
   const [, env] = await Promise.all([furnish(model, o), studioLight()]);
-  if (!host.isConnected || !dialog.open) return;
-  const r = (previewRenderer ??= new T.WebGLRenderer({
-    antialias: true,
-    alpha: true,
-  }));
+  if (!host.isConnected || signal?.aborted || (dialog && !dialog.open)) return;
+  const r =
+    (!signal && previewRenderer) ||
+    new T.WebGLRenderer({
+      antialias: true,
+      alpha: true,
+    });
+  if (!signal) previewRenderer = r;
   const s = new T.Scene(),
     camera = new T.PerspectiveCamera(29, 1, 0.005, 100);
   s.environment = env;
@@ -1008,7 +1041,9 @@ export async function inspectModel(host, o) {
   fill.position.set(1, 2, -4);
   const span = Math.max(o.w, o.d, o.h);
   r.shadowMap.enabled = true;
-  r.shadowMap.type = T.PCFSoftShadowMap;
+  r.shadowMap.type = T.VSMShadowMap;
+  key.shadow.radius = 6;
+  key.shadow.blurSamples = 8;
   key.castShadow = true;
   key.shadow.mapSize.set(1024, 1024);
   Object.assign(key.shadow.camera, {
@@ -1021,7 +1056,7 @@ export async function inspectModel(host, o) {
   key.shadow.bias = -0.00015;
   const base = new T.Mesh(
     new T.PlaneGeometry(30, 30),
-    new T.ShadowMaterial({ opacity: 0.21 }),
+    new T.ShadowMaterial({ opacity: 0.125 }),
   );
   base.rotation.x = -pi / 2;
   base.receiveShadow = true;
@@ -1032,6 +1067,9 @@ export async function inspectModel(host, o) {
     base,
     new T.HemisphereLight('#fffaff', '#e9d2c0', 0.94),
   );
+  const contact = new T.Group();
+  shade(contact, 0, 0.001, 0, o.w * 0.9, o.d * 0.95);
+  s.add(contact);
   const canvas = r.domElement;
   host.replaceChildren(canvas);
   canvas.setAttribute('aria-label', 'Перетащите для вращения модели');
@@ -1055,7 +1093,10 @@ export async function inspectModel(host, o) {
       );
     ctrl.minDistance = 0.36 * d;
     ctrl.maxDistance = d * 2;
-    camera.position.set(0.5, 0.4, 1).setLength(d).add(ctrl.target);
+    camera.position
+      .set(o.k === 'cab' ? 0.075 : 0.5, o.k === 'cab' ? 0.18 : 0.4, 1)
+      .setLength(d)
+      .add(ctrl.target);
     camera.updateProjectionMatrix();
     ctrl.update();
     draw();
@@ -1064,10 +1105,14 @@ export async function inspectModel(host, o) {
   obs.observe(host);
   size();
   ctrl.addEventListener('change', draw);
+  let disposed = false;
   function clear() {
+    disposed = true;
+    if (signal) r.dispose();
     obs.disconnect();
     ctrl.dispose();
     canvas.remove();
+    contact.children[0].geometry.dispose();
     key.shadow.dispose();
     base.geometry.dispose();
     base.material.dispose();
@@ -1082,7 +1127,8 @@ export async function inspectModel(host, o) {
     });
     r.renderLists.dispose();
   }
-  dialog.addEventListener('close', clear, { once: true });
+  if (signal) signal.addEventListener('abort', clear, { once: true });
+  else dialog.addEventListener('close', clear, { once: true });
   const targets = [];
   if (!o.sku)
     model.traverse((v) => {
@@ -1098,7 +1144,7 @@ export async function inspectModel(host, o) {
       v.material.userData.tinted = true;
       targets.push([v.material, mat.color.clone(), v.geometry.userData.shared]);
     });
-  return (color) => {
+  const paint = (color) => {
     for (const [mat, original, glb] of targets) {
       if (color === o.color) {
         mat.color.copy(original);
@@ -1112,4 +1158,7 @@ export async function inspectModel(host, o) {
     }
     draw();
   };
+  paint.play = (k, on) =>
+    model.motion?.joints[k]?.(on, () => (disposed ? false : draw()));
+  return paint;
 }

@@ -11,8 +11,8 @@ import tempfile
 import threading
 
 ROOT = Path(__file__).resolve().parents[4]
-SUITES = ('smoke', 'qa', 'more', 'tour', 'recovery', 'catalog', 'gallery')
-PUBLIC = ('index.html', 'style.css', 'portal.css', 'start.js', 'studio.js', 'reader.js')
+SUITES = ('smoke', 'qa', 'more', 'tour', 'recovery', 'catalog', 'gallery','plans_test','objects_test')
+PUBLIC = ('index.html', 'style.css', 'portal.css', 'start.js', 'studio.js', 'reader.js','plans.css','budget.css','viewer.js')
 
 
 class Static(http.server.SimpleHTTPRequestHandler):
@@ -35,6 +35,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix='arq-site-') as tmp:
         for name in PUBLIC:
             shutil.copyfile(ROOT / name, Path(tmp) / name)
+        shutil.copytree(ROOT / 'objects',Path(tmp)/'objects')
         shutil.copytree(ROOT / 'assets', Path(tmp) / 'assets')
         handler = functools.partial(Static,directory=tmp)
         with http.server.ThreadingHTTPServer(('127.0.0.1',0),handler) as server:

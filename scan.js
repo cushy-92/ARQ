@@ -10,6 +10,7 @@ import {
   library,
 } from './model';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { PLYLoader } from 'three/addons/loaders/PLYLoader.js';
 import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
 import { USDLoader } from 'three/addons/loaders/USDLoader.js';
@@ -77,6 +78,12 @@ function validate(p) {
       key(o);
       check(
         Object.hasOwn(library, o.k) &&
+          (!o.mechanisms ||
+            (typeof o.mechanisms === 'object' &&
+              !Array.isArray(o.mechanisms) &&
+              Object.values(o.mechanisms).every(
+                (v) => typeof v === 'boolean',
+              ))) &&
           [o.x, o.y, o.z, o.r, o.w, o.d, o.h].every(num) &&
           Math.min(o.w, o.d, o.h) > 0 &&
           color(o.color) &&
@@ -88,8 +95,126 @@ function validate(p) {
   p.id = id();
   return p;
 }
+// Canonical endpoints make room polygons and connected walls move together.
+function addLine(f, a, b, t, tolerance = 0.001) {
+  function snap(p) {
+    for (const v of f.walls) {
+      if (dist(v.a, p) < tolerance) return v.a;
+      if (dist(v.b, p) < tolerance) return v.b;
+    }
+    return p;
+  }
+  a = snap(a);
+  b = snap(b);
+  if (
+    dist(a, b) <= 0.001 ||
+    f.walls.some((v) => (v.a === a && v.b === b) || (v.b === a && v.a === b))
+  )
+    return;
+  check(f.walls.length < 1000, 'Разделите план на части (до 1000 отрезков)');
+  f.walls.push(wall(a, b, t));
+}
+// Walk both sides of each edge in angular order. The exterior face winds backwards.
+function faces(walls) {
+  const edges = new Map(),
+    seen = new Set(),
+    polygons = [];
+  for (const w of walls) {
+    for (const [a, b] of [
+      [w.a, w.b],
+      [w.b, w.a],
+    ]) {
+      if (!edges.has(a)) edges.set(a, []);
+      edges.get(a).push({ a, b, angle: Math.atan2(b[1] - a[1], b[0] - a[0]) });
+    }
+  }
+  for (const list of edges.values()) list.sort((a, b) => a.angle - b.angle);
+  for (const list of edges.values())
+    for (const first of list) {
+      let edge = first,
+        p = [],
+        signed = 0;
+      while (!seen.has(edge)) {
+        seen.add(edge);
+        let { a, b } = edge,
+          next = edges.get(b);
+        signed += a[0] * b[1] - b[0] * a[1];
+        p.push(a);
+        edge =
+          next[
+            (next.findIndex((v) => v.b === a) + next.length - 1) % next.length
+          ];
+      }
+      if (signed > 0.02 && new Set(p).size === p.length) polygons.push(p);
+    }
+  return polygons;
+}
+function dxf(text, f, factor) {
+  let lines = text.trim().split(/\r?\n/),
+    units,
+    active = false,
+    rows = [],
+    segments = [];
+  check(lines.length < 1000000, 'Упростите DXF до осей стен');
+  function flush() {
+    const val = (k) => rows.find(([key]) => key === k)?.[1];
+    let type = val(0);
+    if (type === 'SECTION') active = val(2) === 'ENTITIES';
+    if (type === 'ENDSEC') active = false;
+    if (!active) return;
+    const add = (a, b) => {
+      check(
+        [...a, ...b].every(Number.isFinite) && segments.length < 3000,
+        'Проверьте координаты и число стен DXF',
+      );
+      segments.push([a, b]);
+    };
+    if (type === 'LINE') add([+val(10), +val(20)], [+val(11), +val(21)]);
+    if (type === 'LWPOLYLINE') {
+      let p = [];
+      for (let [k, v] of rows) {
+        if (k === 10) p.push([+v, NaN]);
+        if (k === 20 && p.length) p.at(-1)[1] = +v;
+        check(k !== 42 || +v === 0, 'Разбейте дуги DXF на отрезки');
+      }
+      for (let i = 1; i < p.length; i++) add(p[i - 1], p[i]);
+      if (p.length > 2 && +val(70) & 1) add(p.at(-1), p[0]);
+    }
+  }
+  for (let i = 0; i < lines.length - 1; i += 2) {
+    let code = +lines[i],
+      value = lines[i + 1].trim();
+    if (code === 9 && value === '$INSUNITS' && +lines[i + 2] === 70)
+      units = +lines[i + 3];
+    if (code === 0) {
+      flush();
+      rows = [];
+    }
+    rows.push([code, value]);
+  }
+  flush();
+  check(segments.length, 'Нет осей LINE или LWPOLYLINE в ASCII DXF');
+  let ratio = units
+    ? { 1: 0.0254, 2: 0.3048, 4: 0.001, 5: 0.01, 6: 1, 14: 0.1 }[units]
+    : factor;
+  check(ratio > 0 && ratio <= 100, 'Проверьте единицы DXF');
+  const pts = segments.flat(),
+    x = Math.min(...pts.map((p) => p[0])),
+    y = Math.max(...pts.map((p) => p[1]));
+  const map = ([a, b]) => [(a - x) * ratio, (y - b) * ratio];
+  for (let [a, b] of segments) addLine(f, map(a), map(b));
+  check(f.walls.length, 'Проверьте масштаб DXF');
+  for (let p of faces(f.walls))
+    room(f, p, 'Контур ' + (f.rooms.length + 1), false);
+  return (
+    'DXF · только прямые оси · стен ' +
+    f.walls.length +
+    ' · контуров ' +
+    f.rooms.length +
+    '. Проверьте масштаб в обмерах.'
+  );
+}
 function apple(data, f) {
-  let first = f.walls.length;
   let walls = data.walls;
   check(walls?.length && walls.length < 1000, 'Нет стен RoomPlan');
   function info(o) {
@@ -106,14 +231,14 @@ function apple(data, f) {
     };
   }
   let base = Math.min(...walls.map((o) => info(o).y));
-  f.h = Math.max(...walls.map((o) => info(o).h));
+  f.h = Math.max(f.walls.length ? f.h : 0, ...walls.map((o) => info(o).h));
   for (let a of walls) {
     let {
       p: [x, z],
       dx,
       dz,
     } = info(a);
-    f.walls.push(wall([x - dx, z - dz], [x + dx, z + dz]));
+    addLine(f, [x - dx, z - dz], [x + dx, z + dz], undefined, 0.065);
   }
   for (let [key, k] of [
     ['windows', 'Окно'],
@@ -123,19 +248,15 @@ function apple(data, f) {
     for (let a of data[key] || []) {
       let { p, w, h, y } = info(a),
         n = nearest(f, p);
-      if (n.d < 0.4) hole(n.w, k, n.t, w, h, Math.max(0, y - base));
+      if (
+        n &&
+        n.d < 0.4 &&
+        !n.w.holes.some(
+          (o) => o.k === k && Math.abs(o.t - n.t) * dist(n.w.a, n.w.b) < 0.08,
+        )
+      )
+        hole(n.w, k, n.t, w, h, Math.max(0, y - base));
     }
-  let left = f.walls.slice(first + 1),
-    pts = [f.walls[first].a, f.walls[first].b];
-  while (left.length) {
-    let end = pts.at(-1),
-      v = left.find((w) => Math.min(dist(w.a, end), dist(w.b, end)) < 0.2);
-    if (!v) break;
-    left.splice(left.indexOf(v), 1);
-    pts.push(dist(v.a, end) < 0.2 ? v.b : v.a);
-  }
-  if (!left.length && dist(pts.at(-1), pts[0]) < 0.2)
-    room(f, pts.slice(0, -1), 'Скан', false);
 }
 function outline(points, f) {
   let a = points.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
@@ -192,18 +313,38 @@ function outline(points, f) {
 }
 export async function read(files, axis, factor) {
   let file = files.find((v) =>
-    /\.(arq|json|ply|glb|gltf|obj|usdz)$/i.test(v.name),
+    /\.(arq|json|dxf|svg|ply|glb|gltf|obj|usdz)$/i.test(v.name),
   );
   check(file, 'Неизвестный формат');
   let ext = file.name.split('.').pop().toLowerCase(),
     f = floor(),
     project = { id: id(), name: file.name.split('.')[0], i: 0, floors: [f] },
     message;
-  if (['arq', 'json'].includes(ext)) {
+  if (ext === 'dxf') message = dxf(await file.text(), f, factor);
+  else if (ext === 'svg') {
+    const doc = new DOMParser().parseFromString(
+      await file.text(),
+      'image/svg+xml',
+    );
+    const data = doc.querySelector('metadata#arq-plan')?.textContent;
+    check(
+      data && !doc.querySelector('parsererror'),
+      'Нужен SVG с метаданными плана ARQ',
+    );
+    return {
+      project: validate(JSON.parse(data)),
+      message: 'Копия этажа из SVG',
+    };
+  } else if (['arq', 'json'].includes(ext)) {
     let data = JSON.parse(await file.text());
     if (data.floors?.[0]?.items)
       return { project: validate(data), message: 'Проект открыт как копия' };
-    for (let r of data.rooms || [data]) apple(r, f);
+    const sections = data.rooms?.length ? data.rooms : [data];
+    check(sections.length <= 150, 'Слишком много комнат');
+    for (let r of sections) apple(r, f);
+    check(f.walls.length, 'Нет стен RoomPlan');
+    for (let p of faces(f.walls))
+      room(f, p, 'Скан ' + (f.rooms.length + 1), false);
     message =
       'RoomPlan · стен ' + f.walls.length + '. Сверьте проёмы и границы пола.';
   } else {
@@ -227,7 +368,12 @@ export async function read(files, axis, factor) {
       else if (ext === 'obj')
         root = new OBJLoader(m).parse(new TextDecoder().decode(raw));
       else if (ext === 'usdz') root = new USDLoader(m).parse(raw);
-      else root = (await new GLTFLoader(m).parseAsync(raw, '')).scene;
+      else
+        root = (
+          await new GLTFLoader(m)
+            .setMeshoptDecoder(MeshoptDecoder)
+            .parseAsync(raw, '')
+        ).scene;
     } finally {
       urls.forEach((u) => URL.revokeObjectURL(u));
     }
@@ -262,10 +408,11 @@ export async function read(files, axis, factor) {
     f.cloud = [...cells].slice(0, 16000).map((s) => s.split(',').map(Number));
     f.trace = f.cloud.length > 10;
     f.h = hi - lo > 1.5 && hi - lo < 12 ? hi - lo : 2.8;
-    partitions(root, f, factor, axis);
+    const traced = partitions(root, f, factor, axis, lo);
     message =
-      'Прямоугольник · внутренних стен ' +
-      (f.walls.length - 4) +
+      (traced ? 'Оценка границ пола' : 'Прямоугольник') +
+      ' · внутренних стен ' +
+      (f.walls.length - f.rooms[0].p.length) +
       ' · высота ' +
       f.h.toFixed(2) +
       ' м' +
@@ -327,6 +474,8 @@ export function offers(text) {
         d,
         h,
         store: new URL(url).hostname,
+        unavailable: ['false','0'].includes(a.getAttribute('available')),
+        stock: ({true:'В наличии по данным фида',1:'В наличии по данным фида',false:'Нет в наличии',0:'Нет в наличии'})[a.getAttribute('available')],
         img: val('picture'),
         date:
           'Дата фида ' +
@@ -339,7 +488,16 @@ export function offers(text) {
 }
 // Look for long, near-vertical interior faces in indexed or triangle-soup meshes.
 // Group projected triangles by normal and offset, then join contiguous spans.
-function partitions(root, f, factor, axis) {
+function partitions(root, f, factor, axis, base) {
+  // Cancel shared triangle edges on a locally flat surface near the scan minimum.
+  const border = new Map(),
+    corners = new Map();
+  function mark(v) {
+    const p = [Math.round(v.x * 1000) / 1000, Math.round(v.z * 1000) / 1000];
+    const key = p.join(',');
+    if (!corners.has(key)) corners.set(key, p);
+    return key;
+  }
   const groups = new Map(),
     vertices = [new Vector3(), new Vector3(), new Vector3()];
   let remaining = 400000;
@@ -364,6 +522,21 @@ function partitions(root, f, factor, axis) {
         ny = (b.z - a.z) * (c.x - a.x) - (b.x - a.x) * (c.z - a.z),
         nz = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
       let size = Math.hypot(nx, nz);
+      if (
+        corners.size < 20000 &&
+        Math.abs(ny) > 0.0001 &&
+        size < Math.abs(ny) * 0.04 &&
+        Math.max(a.y, b.y, c.y) <= base + 0.04
+      ) {
+        const ids = vertices.map(mark);
+        for (let j = 0; j < 3; j++) {
+          const p = ids[j],
+            q = ids[(j + 1) % 3],
+            k = p < q ? p + ';' + q : q + ';' + p;
+          if (p !== q && !border.delete(k))
+            border.set(k, { a: corners.get(p), b: corners.get(q) });
+        }
+      }
       if (size < 0.0005 || Math.abs(ny) > 0.045 * size) continue;
       let t = Math.round((Math.atan2(nz, nx) * 90) / Math.PI);
       t = ((((t % 90) + 90) % 90) * Math.PI) / 90;
@@ -386,6 +559,21 @@ function partitions(root, f, factor, axis) {
         ]);
     }
   });
+  let traced = false;
+  if (corners.size < 20000 && border.size <= 1000) {
+    const polygon = faces(border.values()).sort((a, b) => area(b) - area(a))[0];
+    if (
+      polygon &&
+      polygon.length <= 120 &&
+      area(polygon) > 0.55 * area(f.rooms[0].p) &&
+      polygon.every((p, i) => dist(p, polygon[(i + 1) % polygon.length]) > 0.05)
+    ) {
+      f.walls = [];
+      f.rooms = [];
+      room(f, polygon, 'Оценка границ пола');
+      traced = true;
+    }
+  }
   let candidates = [];
   for (let { x, z, d, spans } of groups.values()) {
     let joined = [];
@@ -417,4 +605,5 @@ function partitions(root, f, factor, axis) {
       continue;
     f.walls.push(wall(a, b, 0.12));
   }
+  return traced;
 }

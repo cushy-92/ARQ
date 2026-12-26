@@ -1,0 +1,276 @@
+dialog.arq-budget {
+  --ink: #24231f;
+  --rule: 1px solid #dfdbd2;
+  --paper: #fdfcf9;
+  --gutter: 32px;
+  color: var(--ink);
+  background: var(--paper);
+  width: 870px;
+  max-width: 94vw;
+  height: min(860px, 92dvh);
+  max-height: 96dvh;
+  overflow: hidden;
+  border: none;
+  border-radius: 21px;
+  box-shadow: 0 20px 70px #31261730;
+  padding: 0;
+  user-select: text;
+}
+.arq-budget[open] {
+  display: flex;
+  flex-direction: column;
+}
+.arq-budget::backdrop {
+  background: #211b134f;
+  backdrop-filter: blur(4px);
+}
+.arq-budget :is(.ab-top, .ab-bottom, .ab-sum) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.arq-budget .ab-top {
+  padding: 24px var(--gutter) 18px;
+  border-bottom: var(--rule);
+}
+.arq-budget h2 {
+  font:
+    400 38px/1.1 Forma,
+    Georgia,
+    serif;
+  letter-spacing: -0.04em;
+  margin: 4px 0 0;
+}
+.arq-budget .ab-top small {
+  display: block;
+  max-width: 65vw;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  font-size: 10px;
+}
+.arq-budget .ab-top button {
+  font-size: 24px;
+  border: var(--rule);
+  border-radius: 50%;
+}
+.arq-budget .ab-scroll {
+  overflow: auto;
+  overscroll-behavior: contain;
+  flex: 1;
+  padding: 20px var(--gutter) 0;
+}
+.arq-budget form {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+}
+.arq-budget label {
+  margin: 0;
+  min-width: 0;
+}
+.arq-budget :is(label, p, small) {
+  color: #6b655c;
+}
+.arq-budget :is(input, select) {
+  background: #f4f1eb;
+  border-radius: 8px;
+  height: 42px;
+}
+.arq-budget :focus-visible {
+  outline: 2px solid #996649;
+  outline-offset: 1px;
+}
+.arq-budget form button {
+  grid-column: span 1;
+}
+.arq-budget .ab-check {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  grid-column: span 3;
+  font-size: 13px;
+  cursor: pointer;
+}
+.arq-budget input[type="checkbox"] {
+  width: 17px;
+  height: 17px;
+  margin: 0;
+  accent-color: var(--ink);
+}
+.arq-budget .ab-solid {
+  background: var(--ink);
+  color: var(--paper);
+  height: 44px;
+}
+.arq-budget .ab-solid:hover {
+  background: #534437;
+}
+.arq-budget .ab-plans {
+  display: flex;
+  gap: 8px;
+  padding-top: 20px;
+}
+.arq-budget .ab-plans button {
+  flex: 1;
+  min-width: 0;
+  justify-content: flex-start;
+  gap: 12px;
+  height: 88px;
+  border: var(--rule);
+  font-size: 13px;
+  color: #625b55;
+  text-align: left;
+}
+.arq-budget .ab-plans button[aria-pressed="true"] {
+  border-color: #834b34;
+  background: #f8f2eb;
+  color: #70391d;
+}
+.arq-budget .ab-plans svg {
+  width: 37%;
+  height: 64px;
+}
+.arq-budget b {
+  display: block;
+  color: inherit;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.arq-budget .ab-sum {
+  margin-top: 20px;
+  padding-top: 19px;
+  border-top: var(--rule);
+  align-items: end;
+}
+.arq-budget .ab-sum div:last-child {
+  text-align: right;
+  font-size: 13px;
+}
+.arq-budget .ab-sum strong {
+  display: block;
+  font:
+    400 32px/1.2 Arial,
+    sans-serif;
+  letter-spacing: -0.045em;
+}
+.arq-budget :is(.ab-sum, .ab-plans) b {
+  font-size: 16px;
+  margin-top: 3px;
+}
+.arq-budget .ab-red {
+  color: #a53621;
+}
+.arq-budget p {
+  font-size: 13px;
+  line-height: 1.45;
+  margin: 8px 0 18px;
+}
+.arq-budget .ab-row {
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(0, 1fr) auto 150px;
+  gap: 8px 16px;
+  padding: 15px 0;
+  border-top: var(--rule);
+  overflow-wrap: anywhere;
+  line-height: 1.35;
+}
+.arq-budget .ab-row div:nth-child(2) {
+  text-align: right;
+}
+.arq-budget .ab-row a {
+  color: inherit;
+  text-decoration: none;
+}
+.arq-budget .ab-row a:hover {
+  text-decoration: underline;
+}
+.arq-budget .ab-row small {
+  display: block;
+  margin-top: 3px;
+}
+.arq-budget .ab-row select {
+  font-size: 13px;
+  margin: 0;
+}
+.arq-budget [role="alert"] {
+  grid-column: 1/-1;
+}
+.arq-budget .ab-bottom {
+  padding: 14px var(--gutter) max(14px, env(safe-area-inset-bottom));
+  border-top: var(--rule);
+}
+.arq-budget .ab-bottom button {
+  padding: 0 22px;
+  border: var(--rule);
+  height: 44px;
+}
+@media (max-width: 780px) {
+  dialog.arq-budget {
+    --gutter: 18px;
+    width: 100vw;
+    max-width: 100vw;
+    height: 100dvh;
+    max-height: 100dvh;
+    border-radius: 0;
+  }
+  .arq-budget .ab-top {
+    padding-top: max(16px, env(safe-area-inset-top));
+    padding-bottom: 13px;
+  }
+  .arq-budget h2 {
+    font-size: 29px;
+  }
+  .arq-budget form {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+  .arq-budget .ab-check,
+  .arq-budget form button {
+    grid-column: span 2;
+  }
+  .arq-budget .ab-check {
+    min-height: 26px;
+    font-size: 12px;
+  }
+  .arq-budget :is(input, select, .ab-row select) {
+    font-size: 16px;
+  }
+  .arq-budget .ab-plans {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+    padding-top: 12px;
+  }
+  .arq-budget .ab-plans button {
+    gap: 7px;
+    height: 68px;
+    padding: 0 6px;
+    font-size: 12px;
+  }
+  .arq-budget .ab-plans svg {
+    width: 32%;
+    height: 48px;
+  }
+  .arq-budget :is(.ab-sum, .ab-plans) b {
+    font-size: 14px;
+  }
+  .arq-budget .ab-sum strong {
+    font-size: 25px;
+  }
+  .arq-budget .ab-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+  }
+  .arq-budget .ab-row select {
+    grid-column: 1/-1;
+  }
+  .arq-budget .ab-bottom button {
+    flex: 1;
+    padding: 0 5px;
+  }
+}

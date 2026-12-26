@@ -202,3 +202,9 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+ARQ 9. Interactive wardrobe and desk geometry, animation and Blender files
+in objects/cab and objects/desk were created for ARQ with pipeline/interactive.py.
+Their previews are rendered from those models. No manufacturer meshes are
+included. Runtime material maps and studio lighting use the assets listed
+above. The Three.js and meshoptimizer notices also apply to viewer.js.

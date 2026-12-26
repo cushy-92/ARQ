@@ -241,3 +241,5 @@ goods.push({
   url: 'https://hoff.ru/catalog/gostinaya/mebel_dlya_gostinykh/zhurnalnye_stoliki/zhurnalnyy_stol_m015_id10729294/?articul=80710580',
   img: 'https://hoff.ru/upload/iblock/122/ov13xtw352fqyip0mln2p0ikzuvblq30.jpg',
 });
+import { offers as snapshots } from './verified';
+goods.push(...snapshots);

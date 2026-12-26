@@ -1,6 +1,7 @@
 """Portal catalog regression with a disposable browser profile."""
 exec(open('smoke.py').read().split("shot('goods')")[0])
 p.set_default_timeout(45000)
+c('filter:1')
 p.fill('#productQuery','ДИВАН')
 p.fill('#maxWidth','255')
 assert p.locator('.product:visible').count()==1
@@ -17,6 +18,7 @@ p.set_viewport_size(dict(width=390,height=844))
 p.fill('#maxWidth','109')
 p.wait_for_selector('.noResults')
 p.click('.resetFind')
+c('filter:0')
 p.fill('#productQuery','80710580')
 assert p.locator('.product:visible').count()==1
 p.locator('.product:visible .card').click()

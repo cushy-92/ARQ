@@ -93,7 +93,7 @@
 Пример для другой страницы без зависимости от профиля ARQ
 
 ```html
-<script type="module" src="https://cushy-92.github.io/ARQ/viewer.js?v=9"></script>
+<script type="module" src="https://cushy-92.github.io/ARQ/viewer.js?v=9.1"></script>
 <arq-object model="cab"></arq-object>
 ```
 

@@ -1,6 +1,5 @@
 import { collection, controls, updateButton } from './collection';
 import { inspectModel } from '../scene';
-import { item } from '../model';
 export { collection };
 export class ARQObject extends HTMLElement {
   static observedAttributes = ['model'];
@@ -28,7 +27,13 @@ export class ARQObject extends HTMLElement {
       return;
     }
     const spec = collection[k],
-      o = item(k, 0, 0);
+      o = {
+        k,
+        w: spec.width,
+        h: spec.height,
+        d: spec.depth,
+        color: spec.finishes.Исходный,
+      };
     root.innerHTML = `<style>
  :host{display:block;container-type:inline-size;color:#28241e;font:15px/1.35 Arial,sans-serif}
  article{display:grid;grid-template-columns:1.75fr 1fr;background:#fbfaf7}

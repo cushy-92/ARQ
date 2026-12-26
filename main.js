@@ -499,7 +499,7 @@ function product(o) {
     link(o) +
     '<p>' +
     esc(o.date) +
-    ' · Наличие уточняйте в магазине. Модель условная.</p>'
+    ' · Наличие уточняйте в магазине. Приближённая модель.</p>'
   );
 }
 function sums() {
@@ -566,7 +566,7 @@ function show() {
     );
     if (panel === 'catalog')
       s +=
-        '<p>Параметрические модели ARQ. Размеры и цвет можно менять.</p>' +
+        '<p>Модели GLB. Размеры и цвет можно менять.</p>' +
         Object.entries(library)
           .map(([k, [name, w, d, h, c]]) =>
             B(
@@ -575,7 +575,7 @@ function show() {
               name,
               '<img class="mini" alt="" src="assets/' +
                 k +
-                '.webp?v=7">' +
+                '.webp?v=8">' +
                 name +
                 '<small class="end">' +
                 w +
@@ -1616,7 +1616,7 @@ file.onchange = async () => {
     if (files.reduce((s, f) => s + f.size, 0) > 40e6)
       throw Error('Размер превышает 40 МБ');
     toast('Разбор файла…');
-    let { read, offers } = await import('./reader.js?v=6');
+    let { read, offers } = await import('./reader.js?v=8');
     if (file.dataset.kind === 'feed') {
       let rows = offers(await files[0].text());
 

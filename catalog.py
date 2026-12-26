@@ -19,7 +19,7 @@ p.wait_for_selector('.noResults')
 p.click('.resetFind')
 p.fill('#productQuery','80710580')
 assert p.locator('.product:visible').count()==1
-c('pick:27')
+p.locator('.product:visible .card').click()
 assert 'hoff.ru/' in p.locator('.sourceLink').get_attribute('href')
 c('dismiss')
 p.fill('#productQuery','ковер')

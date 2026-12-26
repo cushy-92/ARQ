@@ -130,16 +130,25 @@ function auth() {
  <div class="photo"><div class="cover"></div><div class="mast">${logo}<small>СТУДИЯ ИНТЕРЬЕРА</small></div>
  <div class="caption"><div aria-live="polite"><h2></h2><small></small></div>
  ${button('prev', ico(ArrowLeft), 'circle', 'Предыдущее фото')}${button('next', ico(ArrowRight), 'circle', 'Следующее фото')}</div></div></div>`;
-  let x;
   const panel = root.querySelector('.photo');
-  panel.onpointerdown = (e) => (x = e.clientX);
-  panel.onpointerup = (e) => {
-    if (Math.abs(x - e.clientX) > 45) {
-      slide = (slide + (x > e.clientX ? 1 : 2)) % 3;
-      picture();
-    }
+  let start;
+  panel.onpointerdown = (e) => {
+    if (!e.isPrimary || e.button !== 0 || e.target.closest('button')) return;
+    start = e;
+    panel.setPointerCapture(e.pointerId);
   };
-  picture();
+  panel.onpointercancel = () => {
+    start = null;
+  };
+  panel.onpointerup = (e) => {
+    if (start?.pointerId !== e.pointerId) return;
+    const dx = start.clientX - e.clientX,
+      dy = start.clientY - e.clientY;
+    start = null;
+    if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.3)
+      panel.turn(Math.sign(dx));
+  };
+  gallery(panel);
   root.querySelector('form').onsubmit = async (e) => {
     e.preventDefault();
     let form = e.target,
@@ -181,15 +190,87 @@ function auth() {
     }
   };
 }
-function picture() {
-  root.querySelector('.cover').style.backgroundImage =
-    'url(assets/' + images[slide] + ')';
-  root.querySelector('.caption h2').textContent = themes[slide];
-  root.querySelector('.caption small').textContent =
-    '0' +
-    (slide + 1) +
-    '   /   03      —      ' +
-    ['ЗАГОРОДНЫЙ ДОМ', 'ГОСТИНАЯ', 'ГОРОДСКАЯ КВАРТИРА'][slide];
+function gallery(panel) {
+  const cover = panel.querySelector('.cover'),
+    caption = panel.querySelector('.caption > div');
+  const frames = images.map((src, i) => {
+    const image = new Image();
+    image.alt = '';
+    image.draggable = false;
+    image.fetchPriority = i === slide ? 'high' : 'low';
+    image.src = 'assets/' + src;
+    return image;
+  });
+  function label() {
+    caption.querySelector('h2').textContent = themes[slide];
+    caption.querySelector('small').textContent =
+      '0' +
+      (slide + 1) +
+      '   /   03      —      ' +
+      ['ЗАГОРОДНЫЙ ДОМ', 'ГОСТИНАЯ', 'ГОРОДСКАЯ КВАРТИРА'][slide];
+  }
+  cover.append(frames[slide]);
+  label();
+  let busy = false,
+    requested = slide;
+  panel.turn = async (direction) => {
+    requested = (requested + direction + frames.length) % frames.length;
+    if (busy) return;
+    busy = true;
+    try {
+      while (panel.isConnected && requested !== slide) {
+        const next = requested,
+          image = frames[next];
+        try {
+          await image.decode();
+        } catch {
+          if (requested !== next) continue;
+          requested = slide;
+          return;
+        }
+        if (!panel.isConnected) return;
+        if (requested !== next) continue;
+        const sign = (slide + 1) % frames.length === next ? 1 : -1;
+        cover.append(image);
+        if (
+          !matchMedia('(prefers-reduced-motion: reduce)').matches &&
+          image.animate
+        ) {
+          const timing = { duration: 460, easing: 'cubic-bezier(.45,0,.2,1)' };
+          const move = (img, a, b) =>
+            img.animate(
+              [
+                { transform: 'translateX(' + a + '%)' },
+                { transform: 'translateX(' + b + '%)' },
+              ],
+              timing,
+            );
+          move(frames[slide], 0, -sign * 24);
+          const reveal = move(image, sign * 100, 0);
+          await caption.animate([{ opacity: 1 }, { opacity: 0 }], {
+            duration: 165,
+          }).finished;
+          if (!panel.isConnected) return;
+          slide = next;
+          label();
+          caption.animate(
+            [
+              { opacity: 0, transform: 'translateY(5px)' },
+              { opacity: 1, transform: 'none' },
+            ],
+            { duration: 265, easing: 'ease-out' },
+          );
+          await reveal.finished;
+        } else {
+          slide = next;
+          label();
+        }
+        cover.replaceChildren(image);
+      }
+    } finally {
+      busy = false;
+    }
+  };
 }
 function planPreview(p) {
   let f = p.floors[p.i],
@@ -323,7 +404,7 @@ function dashboard(page = 'home') {
             button(
               'pick:' + o.i,
               '<div class="preview"><img loading="lazy" src="' +
-                (o.sku ? esc(o.img) : 'assets/' + o.k + '.webp?v=7') +
+                (o.sku ? esc(o.img) : 'assets/' + o.k + '.webp?v=8') +
                 '" alt="' +
                 esc(o.name) +
                 '"></div><b>' +
@@ -372,7 +453,7 @@ function dialog(title, html) {
 let pending;
 async function enter(p, action, product) {
   try {
-    studio ??= await import('./studio.js?v=7');
+    studio ??= await import('./studio.js?v=8');
   } catch {
     alert(
       'Не удалось загрузить редактор. Проверьте подключение и обновите страницу.',
@@ -431,13 +512,12 @@ root.onclick = async (e) => {
     return;
   }
   if (a === 'prev' || a === 'next') {
-    slide = (slide + (a === 'next' ? 1 : 2)) % 3;
-    return picture();
+    return b.closest('.photo').turn(a === 'next' ? 1 : -1);
   }
   if (!account) return;
   if (a === 'migrate') {
     try {
-      const { read } = await import('./reader.js?v=6');
+      const { read } = await import('./reader.js?v=8');
       const previous = JSON.parse(localStorage.arq3);
       const copies = await Promise.all(
         previous.map(
@@ -481,6 +561,7 @@ root.onclick = async (e) => {
     const palette = [
       'bed',
       'modular',
+      'curtains',
       'rug',
       'cab',
       'sofa',
@@ -530,7 +611,7 @@ root.onclick = async (e) => {
           .map((x) => Math.round(x * 100))
           .join(' × ') +
         ' см · ' +
-        (k ? 'Модель ARQ' : 'Приближённая модель') +
+        (k ? 'Модель ARQ' : 'Приближённая модель · не оригинал магазина') +
         '</p>' +
         options +
         details +
@@ -554,7 +635,7 @@ root.onclick = async (e) => {
         }),
     );
     try {
-      const mod = await import('./studio.js?v=7');
+      const mod = await import('./studio.js?v=8');
       if (host.isConnected && host.closest('dialog').open) {
         tint = await mod.inspectModel(host, product);
         if (host.isConnected && pending?.color) tint?.(pending.color);
@@ -601,7 +682,7 @@ root.onclick = async (e) => {
       f.items = f.items.filter((o) => o.x < 5.7);
     }
     if (a === 'furnish') {
-      const { room } = await import('./studio.js?v=7');
+      const { room } = await import('./studio.js?v=8');
       p.name = 'Новая комната';
       p.floors = [floor()];
       room(p.floors[0], [

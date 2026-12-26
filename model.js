@@ -112,10 +112,25 @@ export const library = {
   daybed: ['Диван с подушками', 2.73, 0.93, 1.12, '#a08c72'],
   lantern: ['Настольная лампа', 0.335, 0.335, 0.47, '#aa7853'],
   console: ['Низкий сервант', 2.44, 0.52, 0.68, '#855638'],
+  curtains: ['Льняные шторы', 2.7, 0.15, 2.65, '#ddcfb3'],
+  pendant: ['Подвесной светильник', 0.56, 0.56, 0.83, '#66634b'],
+  mirror: ['Арочное зеркало', 0.67, 0.035, 0.91, '#d9dedb'],
 };
 export function item(k, x, y, r = 0) {
   let [name, w, d, h, color] = library[k];
-  return { id: id(), k, x, y, r, name, w, d, h, color, z: k === 'art' ? 1 : 0 };
+  return {
+    id: id(),
+    k,
+    x,
+    y,
+    r,
+    name,
+    w,
+    d,
+    h,
+    color,
+    z: k === 'art' || k === 'mirror' ? 1 : k === 'pendant' ? 1.97 : 0,
+  };
 }
 export const goods = ['Черный', 'Оливковый'].map((c, i) => ({
   name: 'Журнальный стол Я не невидимка-3 ' + c,
@@ -177,6 +192,9 @@ export function sample() {
     ['kitchen', 2.15, 0.42],
     ['fridge', 0.53, 0.43],
     ['table', 2.36, 2],
+    ['pendant', 2.36, 2],
+    ['curtains', 0.181, 2.04, -90],
+    ['curtains', 9.212, 1.732, 90],
     ['seat', 1.93, 1.42],
     ['seat', 2.77, 1.42],
     ['seat', 1.93, 2.58, 180],
@@ -199,9 +217,11 @@ export function sample() {
     ['plant', 8.99, 3.36],
     ['bath', 8.84, 4.93, 90],
     ['sink', 6.57, 4.2],
+    ['mirror', 6.57, 3.965],
     ['toilet', 7.73, 4.28],
   ].map((v) => item(...v));
   for (let o of f.items) {
+    if (o.k === 'mirror') o.z = 1.075;
     if (o.k === 'lantern') o.z = 0.48;
     if (o.k === 'art' && o.x > 6) o.z = 1.28;
   }

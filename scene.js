@@ -1,3 +1,11 @@
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { FXAAShader } from 'three/addons/shaders/FXAAShader.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import * as T from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
@@ -129,6 +137,7 @@ function shade(g, x, y, z, w, d) {
 }
 
 function canTint(k, mat) {
+  if (!Object.hasOwn(originals, k)) return mat.name.startsWith('tint-');
   return k !== 'lounge' || mat.name.endsWith('_pillow');
 }
 // Keep the baked grain and seams but neutralize the original leather dye.
@@ -151,6 +160,7 @@ function applyTint(mat, k, color) {
     return;
   }
   mat.color.set(color);
+  if (mat.name.includes('walnut')) mat.color.multiplyScalar(3.2);
   if (['sofa', 'seat', 'daybed', 'lounge'].includes(k)) {
     mat.defines = {
       ...mat.defines,
@@ -172,18 +182,86 @@ const originals = {
   daybed: 'sofa_03',
   console: 'modern_wooden_cabinet',
 };
-const cache = {},
-  loader = new GLTFLoader();
-export async function furnish(g, o) {
-  const k = o.k;
-  if (!originals[k] || o.sku) {
-    furniture(g, o);
-    return;
+let lightProbe, materials;
+function studioLight() {
+  return (lightProbe ??= new HDRLoader()
+    .loadAsync('./assets/interior.hdr')
+    .then((tex) => {
+      tex.mapping = T.EquirectangularReflectionMapping;
+      return tex;
+    })
+    .catch((e) => {
+      console.warn('HDRI', e);
+      lightProbe = null;
+      return null;
+    }));
+}
+async function fabrics() {
+  if (!materials)
+    materials = Promise.all(
+      ['weave', 'boards', 'oak-n', 'stucco'].map(async (name) => {
+        const tex = await new T.TextureLoader().loadAsync(
+          './assets/' + name + '.webp',
+        );
+        tex.wrapS = tex.wrapT = T.RepeatWrapping;
+        tex.anisotropy = 4;
+        if (name === 'boards') tex.colorSpace = T.SRGBColorSpace;
+        tex.repeat.setScalar(name === 'weave' ? 1.5 : 0.65);
+        return tex;
+      }),
+    ).catch(() => {
+      materials = null;
+      return [];
+    });
+  return materials;
+}
+const cache = new Map(),
+  loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+async function asset(key) {
+  const compact =
+    (matchMedia('(pointer:coarse)').matches || innerWidth < 740) &&
+    ['arq_bed', 'arq_modular', 'arq_curtains'].includes(key);
+  const source = await loader.loadAsync(
+    './assets/' + (compact ? 'mobile/' : '') + key + '.glb',
+  );
+  if (key.startsWith('arq_')) {
+    const [weave, grain, normal, stone] = await fabrics(),
+      seen = new Set();
+    source.scene.traverse((v) => {
+      if (!v.isMesh) return;
+      const m = v.material;
+      if (seen.has(m)) return;
+      seen.add(m);
+      if (m.name.includes('linen') && weave) {
+        m.normalMap = weave;
+        m.normalScale.setScalar(0.32);
+        m.map = maps.fabric;
+      } else if (m.name.includes('walnut') && grain) {
+        m.map = grain;
+        m.normalMap = normal;
+        m.normalScale.setScalar(0.15);
+        m.color.multiplyScalar(3.2);
+      } else if (m.name === 'travertine' && stone) {
+        m.normalMap = stone;
+        m.normalScale.setScalar(0.13);
+      }
+      if (m.name === 'glow') m.side = T.DoubleSide;
+    });
   }
+  return source;
+}
+export async function furnish(g, o) {
+  const k = o.k,
+    key =
+      o.sku && k === 'round'
+        ? o.sku === '80710580'
+          ? 'arq_m015'
+          : 'arq_bent'
+        : originals[k] || 'arq_' + k;
+  if (!Object.hasOwn(library, k)) throw Error('Неизвестный предмет');
   try {
-    const source = await (cache[k] ??= loader.loadAsync(
-      './assets/' + originals[k] + '.glb',
-    ));
+    if (!cache.has(key)) cache.set(key, asset(key));
+    const source = await cache.get(key);
     let obj = source.scene.clone(true);
     if (k === 'table') {
       const cloth = obj.getObjectByName('dining_table_cloth');
@@ -217,560 +295,10 @@ export async function furnish(g, o) {
     g.scale.set(o.w / size.x, o.h / size.y, o.d / size.z);
     g.add(wrapper);
   } catch (e) {
+    cache.delete(key);
     console.warn('GLB', k, e);
-    furniture(g, o);
+    throw e;
   }
-}
-// Rounded upholstered panels with varying loft and compressed seams.
-function upholstery(group, color, x, y, z, w, h, d, r, loft = 0.023) {
-  const geo = new T.BoxGeometry(w, h, d, 24, 16, 20),
-    pos = geo.attributes.position;
-  for (let i = 0; i < pos.count; i++) {
-    const pt = new V().fromBufferAttribute(pos, i);
-    // Dense edge samples and a regular weave across each face.
-    const normalized = pt.clone().divide(new V(w / 2, h / 2, d / 2));
-    pt.set(
-      (w / 2) * Math.sin((normalized.x * pi) / 2),
-      (h / 2) * Math.sin((normalized.y * pi) / 2),
-      (d / 2) * Math.sin((normalized.z * pi) / 2),
-    );
-    const limit = new V(w / 2 - r, h / 2 - r, d / 2 - r);
-    const inner = pt.clone().clamp(limit.clone().negate(), limit);
-    const { x: a, y: b, z: c } = pt.sub(inner).setLength(r).add(inner);
-    const u = (2 * a) / w,
-      v = (2 * b) / h,
-      t = (2 * c) / d;
-    const crease =
-      0.006 * Math.sin(32 * u + 2 * Math.cos(t * 4)) +
-      0.005 * Math.cos(23 * t + 6 * u);
-    pos.setXYZ(
-      i,
-      a + u * (1 - v * v) * (1 - t * t) * (loft + crease),
-      b + v * ((1 - u * u) * (1 - t * t) * loft + crease * 0.46),
-      c + t * (1 - v * v) * (1 - u * u) * (loft + crease),
-    );
-  }
-  geo.computeVertexNormals();
-  const normals = geo.attributes.normal,
-    edges = new Map(),
-    keys = [];
-  for (let i = 0; i < pos.count; i++) {
-    const key = [pos.getX(i), pos.getY(i), pos.getZ(i)]
-      .map((n) => Math.round(n * 1e5))
-      .join(',');
-    keys.push(key);
-    if (!edges.has(key)) edges.set(key, new V());
-    edges.get(key).add(new V().fromBufferAttribute(normals, i));
-  }
-  keys.forEach((key, i) =>
-    edges
-      .get(key)
-      .normalize()
-      .toArray(normals.array, i * 3),
-  );
-  return mesh(group, geo, color, x, y, z, 1, 1, 1, 'fabric');
-}
-
-function furniture(g, o) {
-  const { k, color: c } = o,
-    B = (...args) => box(g, ...args),
-    C = (c, x, y, z, w, h, d = w) => mesh(g, cylinder, c, x, y, z, w, h, d),
-    S = (c, x, y, z, w, h, d) => mesh(g, sphere, c, x, y, z, w, h, d),
-    F = (c, x, y, z, w, h, d, r = 0.12) => B(c, x, y, z, w, h, d, r, 'fabric'),
-    pair = [-1, 1];
-  const legs = (w, d, h, r = 0.05) =>
-    pair.forEach((a) =>
-      pair.forEach((b) => C(black, a * w, h / 2, b * d, r, h)),
-    );
-  const cushion = (...a) => upholstery(g, ...a);
-  if (k === 'modular') {
-    B('#49352b', 0, 0.055, 0, 2.77, 0.11, 0.93, 0.04);
-    for (const a of pair) {
-      const x = 0.644 * a;
-      cushion(c, x, 0.21, 0, 1.296, 0.28, 1.06, 0.078, 0.009);
-      cushion(c, x, 0.414, 0.126, 1.277, 0.215, 0.91, 0.086, 0.029);
-      cushion(c, x, 0.54, -0.437, 1.284, 0.74, 0.28, 0.1, 0.018);
-      cushion(
-        c,
-        x,
-        0.712,
-        -0.234,
-        1.222,
-        0.554,
-        0.277,
-        0.107,
-        0.041,
-      ).rotation.x = -0.19;
-      cushion(c, 1.406 * a, 0.393, 0, 0.257, 0.665, 1.1, 0.105);
-      const pillow = cushion(
-        a < 0 ? '#94745a' : '#d4c0a3',
-        a * 1.03,
-        0.736,
-        0.061,
-        0.55,
-        0.55,
-        0.198,
-        0.093,
-        0.069,
-      );
-      pillow.rotation.set(-0.37, -a * 0.45, a * 0.21);
-    }
-    cushion(
-      '#766452',
-      -0.61,
-      0.627,
-      0.157,
-      0.61,
-      0.296,
-      0.21,
-      0.091,
-      0.042,
-    ).rotation.set(-0.3, 0.15, -0.11);
-  } else if (k === 'sofa' || k === 'chair') {
-    let n = k === 'chair' ? 1 : 3,
-      u = n * 0.78;
-    B(black, 0, 0.1, 0, u, 0.13, 0.8);
-    F(c, 0, 0.22, 0, u + 0.29, 0.25, 0.96);
-    for (let j = 0; j < n; j++) {
-      let x = (j - (n - 1) / 2) * 0.78;
-      F(c, x, 0.43, 0.105, 0.778, 0.226, 0.82, 0.09);
-      F(c, x, 0.63, -0.33, 0.79, 0.64, 0.31).rotation.x = -0.16;
-    }
-    for (let a of pair) {
-      F(c, a * (u / 2 + 0.096), 0.42, 0, 0.235, 0.63, 1, 0.102);
-      if (n > 1)
-        F(
-          a === 1 ? '#8d5c38' : '#a29977',
-          a * 0.8,
-          0.7,
-          -0.02,
-          0.47,
-          0.47,
-          0.18,
-          0.09,
-        ).rotation.set(-0.38, 0.22 * a, 0.21 * a);
-    }
-  } else if (k === 'bed') {
-    B('#42342b', 0, 0.066, 0, 1.72, 0.13, 1.98, 0.04);
-    F(c, 0, 0.224, 0, 1.9, 0.305, 2.1, 0.05);
-    for (let i = 0; i < 8; i++)
-      F(c, (i - 3.5) * 0.255, 0.632, -1.03, 0.253, 1.167, 0.178, 0.043);
-    F(white, 0, 0.455, 0, 1.86, 0.24, 2.02, 0.079);
-    for (let a of pair) {
-      cushion(
-        '#d5c6b5',
-        a * 0.46,
-        0.793,
-        -0.735,
-        0.889,
-        0.57,
-        0.239,
-        0.11,
-        0.058,
-      ).rotation.set(-0.41, 0.03 * a, 0.045 * a);
-      cushion(
-        white,
-        a * 0.428,
-        0.74,
-        -0.506,
-        0.824,
-        0.433,
-        0.209,
-        0.081,
-        0.047,
-      ).rotation.set(-0.52, -0.082 * a, 0.021 * a);
-    }
-    cushion(
-      '#95765d',
-      -0.073,
-      0.785,
-      -0.326,
-      0.778,
-      0.283,
-      0.159,
-      0.066,
-      0.032,
-    ).rotation.set(-0.38, 0.04, 0.045);
-    // Map fabric length over the mattress edge, retaining arc length at the bend.
-    const wrap = (u, start, radius) => {
-      const t = Math.max(0, u - start),
-        a = Math.min(pi / 2, t / radius);
-      return [
-        Math.min(u, start) + radius * Math.sin(a),
-        radius * (1 - Math.cos(a)) + Math.max(0, t - (radius * pi) / 2),
-      ];
-    };
-    function linen(throwLayer) {
-      const geo = new T.PlaneGeometry(1, 1, 92, throwLayer ? 36 : 68),
-        pos = geo.attributes.position;
-      for (let i = 0; i < pos.count; i++) {
-        const u = pos.getX(i),
-          v = pos.getY(i),
-          x = u * (throwLayer ? 2.83 : 2.66),
-          z = throwLayer
-            ? 0.57 + v * 0.62 + 0.078 * Math.sin(x * 2.7) + x * 0.045
-            : 0.54 + v * 1.52;
-        const [width, side] = wrap(
-            Math.abs(x),
-            0.822,
-            throwLayer ? 0.209 : 0.165,
-          ),
-          [depth, foot] = wrap(z, 0.89, 0.169);
-        const crease =
-          0.011 * Math.sin(16 * x + 4 * z) +
-          0.008 * Math.cos(23 * z - 7 * x) +
-          0.005 * Math.sin(32 * x + 3 * Math.sin(z * 6));
-        const hem = Math.abs(v) > 0.47 ? 0.006 : 0;
-        const fold = throwLayer
-          ? 0.035 +
-            0.018 * Math.sin(z * 37 + x * 3) +
-            0.011 * Math.cos(z * 54 - x * 5) +
-            hem
-          : 0.065 *
-            Math.exp(
-              -Math.pow((z + 0.058 + 0.025 * Math.sin(x * 6)) / 0.095, 2),
-            );
-        const drop = Math.hypot(side, foot);
-        const pleat =
-          0.019 * Math.sin(z * 28 + x * 2) + 0.012 * Math.sin(z * 53 + x);
-        pos.setXYZ(
-          i,
-          Math.sign(x) * (width + Math.min(side * 6, 1) * pleat),
-          0.711 + crease + fold - drop,
-          depth + 0.019 * Math.sin(x * 5) + foot * 0.08 * Math.sin(24 * x),
-        );
-      }
-      geo.computeVertexNormals();
-      const cloth = material(throwLayer ? '#72755e' : '#f9f1e4', 'fabric');
-      cloth.side = T.DoubleSide;
-      mesh(g, geo, cloth, 0, 0, 0, 1, 1, 1);
-    }
-    linen(false);
-    linen(true);
-  } else if (k === 'rug') {
-    B(c, 0, 0.012, 0, 3, 0.024, 2.3, 0.01, 'fabric');
-    for (let a of pair)
-      for (let i = 0; i < 4; i++)
-        B('#aea28c', a * (1.34 + i * 0.028), 0.025, 0, 0.01, 0.002, 2.29);
-  } else if (k === 'table' || k === 'desk') {
-    legs(0.69, 0.31, 0.7, 0.08);
-    B(c, 0, 0.73, 0, 1.6, 0.08, 0.88, 0.04);
-    if (k === 'table') {
-      C('#ddd0b6', 0, 0.86, 0, 0.15, 0.2);
-      for (let i = 0; i < 9; i++)
-        S(
-          '#626743',
-          rand() * 0.23 - 0.1,
-          1 + rand() * 0.12,
-          rand() * 0.21 - 0.1,
-          0.1,
-          0.18,
-          0.07,
-        ).rotation.z = rand() * 2 - 1;
-    }
-  } else if (k === 'seat') {
-    legs(0.18, 0.18, 0.43, 0.035);
-    B(c, 0, 0.45, 0, 0.49, 0.09, 0.48, 0.045);
-    B(c, 0, 0.68, -0.215, 0.495, 0.3, 0.06, 0.03).rotation.x = -0.14;
-  } else if (o.sku === '80710580') {
-    C(c, 0, 0.549, 0, 0.4, 0.022);
-    C(c, 0, 0.006, 0, 0.32, 0.012);
-    for (let z of [-0.045, 0.045]) C(c, 0.128, 0.274, z, 0.019, 0.53);
-  } else if (k === 'round' && o.sku) {
-    let shape = new T.Shape();
-    shape.moveTo(-0.18, -0.21);
-    shape.quadraticCurveTo(-0.18, -0.235, -0.15, -0.235);
-    shape.lineTo(0.15, -0.235);
-    shape.quadraticCurveTo(0.18, -0.235, 0.18, -0.21);
-    shape.lineTo(0.18, 0.21);
-    shape.quadraticCurveTo(0.18, 0.235, 0.15, 0.235);
-    shape.lineTo(-0.15, 0.235);
-    shape.quadraticCurveTo(-0.18, 0.235, -0.18, 0.21);
-    shape.lineTo(-0.18, 0.093);
-    shape.lineTo(-0.153, 0.038);
-    shape.lineTo(-0.153, -0.04);
-    shape.lineTo(-0.18, -0.1);
-    shape.closePath();
-    let top = mesh(
-      g,
-      new T.ExtrudeGeometry(shape, {
-        depth: 0.006,
-        bevelSize: 0.006,
-        bevelThickness: 0.006,
-        bevelSegments: 4,
-      }),
-      c,
-      0,
-      0.468,
-      0,
-      1,
-      1,
-      1,
-    );
-    top.rotation.x = -pi / 2;
-    B(c, 0, 0.231, 0, 0.022, 0.462, 0.393, 0.008);
-    B(c, 0, 0.231, 0.115, 0.31, 0.462, 0.022, 0.008);
-  } else if (k === 'round') {
-    C(c, 0, 0.35, 0, 1, 0.075);
-    C(c, 0, 0.164, 0, 0.53, 0.33);
-    if (!o.sku) {
-      B('#d4c3ae', -0.14, 0.415, 0, 0.25, 0.045, 0.325).rotation.y = 0.22;
-      C(black, 0.17, 0.45, 0.05, 0.15, 0.125);
-    }
-  } else if (k === 'lantern') {
-    const profile = [
-      [0, 0],
-      [0.062, 0],
-      [0.063, 0.01],
-      [0.074, 0.024],
-      [0.079, 0.046],
-      [0.078, 0.084],
-      [0.072, 0.115],
-      [0.054, 0.151],
-      [0.04, 0.177],
-      [0.036, 0.203],
-      [0, 0.203],
-    ];
-    mesh(
-      g,
-      new T.LatheGeometry(
-        profile.map((p) => new T.Vector2(...p)),
-        48,
-      ),
-      c,
-      0,
-      0,
-      0,
-      1,
-      1,
-      1,
-    );
-    C('#a18351', 0, 0.22, 0, 0.033, 0.066);
-    mesh(
-      g,
-      new T.CylinderGeometry(0.115, 0.168, 0.218, 64),
-      '#fff3d4',
-      0,
-      0.359,
-      0,
-      1,
-      1,
-      1,
-      'paper',
-    );
-    C('#dec397', 0, 0.251, 0, 0.337, 0.005);
-    C('#dec397', 0, 0.467, 0, 0.232, 0.005);
-  } else if (k === 'lamp') {
-    C(black, 0, 0.025, 0, 0.38, 0.05);
-    C(black, 0, 0.72, 0, 0.032, 1.4);
-    mesh(
-      g,
-      new T.CylinderGeometry(0.16, 0.24, 0.31, 64),
-      c,
-      0,
-      1.52,
-      0,
-      1,
-      1,
-      1,
-      'fabric',
-    );
-    C('#ad8648', 0, 1.348, 0, 0.069, 0.156);
-    C('#ad8648', 0, 0.052, 0, 0.18, 0.023);
-  } else if (k === 'plant') {
-    C('#cdbda6', 0, 0.22, 0, 0.46, 0.44);
-    C('#403326', 0, 0.444, 0, 0.43, 0.01);
-    for (let i = 0; i < 65; i++) {
-      let a = 2.4 * i,
-        r = 0.12 + rand() * 0.3,
-        h = 0.55 + rand() * 0.95,
-        x = Math.cos(a) * r,
-        z = Math.sin(a) * r;
-      let branch = C(
-        '#534626',
-        x / 2,
-        0.22 + h / 2,
-        z / 2,
-        0.013,
-        Math.hypot(r, h - 0.44),
-      );
-      branch.quaternion.setFromUnitVectors(
-        new V(0, 1, 0),
-        new V(x, h - 0.44, z).normalize(),
-      );
-      let l = S(
-        [c, '#334824', '#79873d', '#465f2a'][i % 4],
-        x,
-        h,
-        z,
-        0.17,
-        0.04,
-        0.39,
-      );
-      l.rotation.set(rand() * 1.7 - 0.85, pi / 2 - a, rand() * 0.7);
-    }
-  } else if (k === 'art') {
-    B(black, 0, 0.5, 0, 1.3, 1, 0.05);
-    B(white, 0, 0.5, 0.03, 1.26, 0.96, 0.015);
-    S(c, 0.21, 0.6, 0.046, 0.53, 0.53, 0.01);
-    B('#393932', -0.23, 0.36, 0.055, 0.46, 0.47, 0.01);
-    B('#bcac93', 0.22, 0.21, 0.06, 0.44, 0.17, 0.01);
-  } else if (k === 'stairs') {
-    for (let i = 0; i < 16; i++) {
-      B(c, 0, 0.175 * i, i * 0.25, 1, 0.05, 0.255, 0.008, 'wood');
-      if (i % 2 === 0) C(black, 0.47, 0.175 * i + 0.45, i * 0.25, 0.025, 0.92);
-    }
-    B(black, 0.47, 2.22, 1.87, 0.05, 0.05, 4.6, 0.01).rotation.x = -0.61;
-    for (let a of pair)
-      B(black, a * 0.32, 1.19, 1.87, 0.09, 0.19, 4.61, 0.01).rotation.x = -0.61;
-  } else if (['bath', 'sink', 'toilet'].includes(k)) {
-    let bath = k === 'bath',
-      toilet = k === 'toilet',
-      u = bath ? 1.73 : toilet ? 0.4 : 0.55,
-      d = bath ? 0.77 : toilet ? 0.58 : 0.37,
-      h = bath ? 0.54 : toilet ? 0.39 : 0.17,
-      y = k === 'sink' ? 0.68 : 0;
-    let profile = [
-      [0, 0],
-      [0.34, 0],
-      [0.386, 0.025],
-      [0.43, 0.14],
-      [0.476, 0.5],
-      [0.5, 0.92],
-      [0.5, 0.99],
-      [0.488, 1],
-      [0.454, 1],
-      [0.445, 0.97],
-      [0.425, 0.62],
-      [0.38, 0.33],
-      [0.31, 0.23],
-      [0.25, 0.21],
-      [0, 0.21],
-    ];
-    let bowl = new T.LatheGeometry(
-      profile.map(([r, y]) => new T.Vector2(r, y)),
-      64,
-    );
-    mesh(g, bowl, c, 0, y, 0, u, h, d);
-    C('#655d54', 0, y + 0.217 * h, 0, 0.047, 0.01);
-    if (toilet) {
-      B(c, 0, 0.24, -0.24, 0.39, 0.45, 0.2, 0.05);
-      C('#dededb', 0, 0.405, 0.02, 0.394, 0.021, 0.526);
-      C(c, 0, 0.424, 0.02, 0.398, 0.024, 0.529);
-    } else {
-      let x = bath ? 0.31 : 0;
-      C(black, x, y + h * 0.68, -d * 0.54, 0.024, h * 0.64 + 0.21);
-      B(black, x, y + h + 0.09, -d * 0.54 + 0.062, 0.024, 0.025, 0.15, 0.01);
-      C(black, x, y + h + 0.07, -d * 0.54 + 0.127, 0.024, 0.044);
-    }
-    if (k === 'sink') {
-      B(wood, 0, 0.346, 0, 0.8, 0.68, 0.5, 0.015, 'wood');
-      for (let j = 0; j < 2; j++)
-        B(
-          '#ac7957',
-          0,
-          0.193 + j * 0.312,
-          0.25,
-          0.79,
-          0.3,
-          0.03,
-          0.008,
-          'wood',
-        );
-      B('#e4dfd5', 0, 0.68, 0, 0.826, 0.04, 0.528, 0.01);
-    }
-  } else if (k === 'kitchen') {
-    B(wood, 0, 0.46, 0, 3.3, 0.9, 0.6);
-    B('#b8aca0', 0, 1.5, -0.285, 3.3, 1.23, 0.03);
-    B('#f2eade', 0, 0.94, 0, 3.34, 0.075, 0.68, 0.01);
-    for (let i = 0; i < 6; i++) {
-      let x = (i - 2.5) * 0.55;
-      if (i === 4) {
-        B(black, x, 0.48, 0.305, 0.541, 0.82, 0.055, 0.01);
-        B('#424143', x, 0.422, 0.34, 0.45, 0.43, 0.018, 0.006);
-        for (let a of pair)
-          C('#bdb5ab', x + 0.19 * a, 0.798, 0.35, 0.052, 0.04).rotation.x =
-            pi / 2;
-      } else {
-        for (let j = 0; j < 3; j++)
-          B(c, x, 0.203 + j * 0.277, 0.305, 0.541, 0.266, 0.05, 0.005, 'wood');
-      }
-      B('#ded3bf', x, 2.06, -0.08, 0.545, 0.85, 0.46, 0.006);
-      B(material('#fff1bd', 'led'), x, 1.626, 0.081, 0.54, 0.016, 0.028);
-      B('#4b3828', x, 0.815, 0.34, 0.41, 0.018, 0.018);
-    }
-    B(black, 0.86, 0.985, 0, 0.69, 0.02, 0.5);
-    for (let a of pair)
-      for (let b of pair)
-        C('#494847', 0.86 + a * 0.153, 1, b * 0.12, 0.2, 0.01);
-    B('#57544e', -0.87, 0.982, 0, 0.59, 0.02, 0.36);
-    C(black, -0.87, 1.14, -0.212, 0.03, 0.35);
-    B(black, -0.87, 1.31, -0.115, 0.035, 0.038, 0.2);
-    const grain = material('#916344', 'wood');
-    for (let i = 0; i < 3; i++) {
-      const radius = 0.106 - 0.009 * i;
-      C(
-        i === 1 ? '#625047' : '#ede0cc',
-        1.22 + i * 0.147,
-        0.976 + (0.245 - 0.049 * i) / 2,
-        -0.134,
-        radius,
-        0.245 - 0.049 * i,
-      );
-      C(
-        grain,
-        1.22 + i * 0.147,
-        1.226 - 0.049 * i,
-        -0.134,
-        radius + 0.007,
-        0.024,
-      );
-    }
-    for (let i = 0; i < 2; i++) {
-      const x = -0.23 + i * 0.226;
-      const board = B(
-        i ? wood : '#b58756',
-        x,
-        1.175,
-        -0.213 + i * 0.045,
-        0.34,
-        0.414 - i * 0.06,
-        0.035,
-        0.017,
-        'wood',
-      );
-      board.rotation.x = -0.16;
-    }
-    B('#847869', 0.854, 0.701, 0.388, 0.47, 0.027, 0.038, 0.007);
-  } else if (k === 'tv') {
-    B(c, 0, 0.26, 0, 2, 0.45, 0.42, 0.012, 'wood');
-    for (let i = 0; i < 4; i++)
-      B(c, (i - 1.5) * 0.5, 0.26, 0.221, 0.492, 0.421, 0.024, 0.006, 'wood');
-    B(black, 0, 0.55, -0.12, 0.34, 0.18, 0.065);
-    B('#18191a', 0, 1.15, -0.14, 1.58, 0.9, 0.05);
-  } else {
-    B(c, 0, 0.49, 0, 1, 0.98, 0.6, 0.015);
-    if (k === 'fridge') {
-      B(black, 0, 0.49, 0.302, 0.96, 0.96, 0.01);
-      B(c, 0, 0.168, 0.323, 0.995, 0.318, 0.041, 0.016);
-      B(c, 0, 0.656, 0.323, 0.995, 0.634, 0.041, 0.016);
-      B(black, -0.34, 0.6, 0.35, 0.062, 0.27, 0.021, 0.009);
-      B('#ddd', -0.34, 0.68, 0.363, 0.04, 0.011, 0.004);
-    } else
-      for (let a of pair) {
-        B(c, a * 0.25, 0.5, 0.31, 0.492, 0.94, 0.045, 0.009, 'wood');
-        B(black, a * 0.035, 0.47, 0.35, 0.01, 0.28, 0.025);
-      }
-  }
-  let bb = new T.Box3().setFromObject(g),
-    size = bb.getSize(new V()),
-    center = bb.getCenter(new V());
-  for (let ch of g.children) {
-    ch.position.x -= center.x;
-    ch.position.z -= center.z;
-    ch.position.y -= bb.min.y;
-  }
-  g.scale.set(o.w / size.x, o.h / size.y, o.d / size.z);
 }
 export function engine(el, zoomed) {
   let R = new T.WebGLRenderer({
@@ -779,10 +307,13 @@ export function engine(el, zoomed) {
     preserveDrawingBuffer: true,
   });
   el.append(R.domElement);
-  R.setPixelRatio(Math.min(2, devicePixelRatio));
+  const mobile = matchMedia('(pointer:coarse)').matches || innerWidth < 740;
+  R.setPixelRatio(Math.min(mobile ? 1.35 : 1.75, devicePixelRatio));
+  R.toneMapping = T.ACESFilmicToneMapping;
+  R.toneMappingExposure = 0.85;
   R.shadowMap.enabled = true;
   R.shadowMap.autoUpdate = false;
-  R.shadowMap.type = T.PCFSoftShadowMap;
+  R.shadowMap.type = T.PCFShadowMap;
   // Load finish textures only when their material is used in a project.
   const surfaces = new Map(),
     images = new Map(),
@@ -944,17 +475,152 @@ export function engine(el, zoomed) {
   ctrl.maxZoom = 9;
   ctrl.screenSpacePanning = true;
   sun.castShadow = true;
-  const shadowSize = matchMedia('(pointer:coarse)').matches ? 1024 : 2048;
+  const shadowSize = mobile ? 1024 : 2048;
   sun.shadow.mapSize.set(shadowSize, shadowSize);
-  sun.shadow.normalBias = 0.018;
+  sun.shadow.normalBias = 0.008;
+  sun.shadow.radius = mobile ? 1.35 : 2.4;
   sun.shadow.bias = -0.0002;
   scene.add(daylight, sun, sun.target, group);
-  let raf;
+  let raf,
+    settle,
+    fxaa,
+    composer,
+    pass,
+    aoPass,
+    aoOff = false;
+  studioLight().then((env) => {
+    if (env) {
+      scene.environment = env;
+      if (level) draw();
+    }
+  });
+  // CPU rasterizers: preserve geometry and UVs during a drag, restore PBR at rest.
+  const gl = R.getContext(),
+    debug = gl.getExtension('WEBGL_debug_renderer_info');
+  const software =
+    !!debug &&
+    /swiftshader|llvmpipe|software renderer/i.test(
+      gl.getParameter(debug.UNMASKED_RENDERER_WEBGL),
+    );
+  const quick = new WeakMap();
+  function paint() {
+    if (!moving || !software) {
+      R.render(scene, active);
+      return;
+    }
+    const saved = [];
+    group.traverse((mesh) => {
+      const mat = mesh.material;
+      if (!mat?.isMeshStandardMaterial || mat.transparent) return;
+      if (!quick.has(mat)) {
+        const fast = new T.MeshLambertMaterial({
+          color: mat.color,
+          map: mat.map,
+          side: mat.side,
+          alphaTest: mat.alphaTest,
+          emissive: mat.emissive,
+        });
+        quick.set(mat, fast);
+        mat.addEventListener('dispose', () => {
+          fast.dispose();
+          quick.delete(mat);
+        });
+      }
+      saved.push([mesh, mat]);
+      mesh.material = quick.get(mat);
+    });
+    try {
+      R.render(scene, active);
+    } finally {
+      for (const [mesh, mat] of saved) mesh.material = mat;
+    }
+  }
+  const fullRatio = R.getPixelRatio();
+  let moving = false;
+  function motion() {
+    if (!moving) {
+      moving = true;
+      R.setPixelRatio(
+        Math.min(
+          fullRatio,
+          Math.max(
+            software ? 0.4 : 0.56,
+            Math.sqrt(
+              (software ? 116000 : 245000) / (el.clientWidth * el.clientHeight),
+            ),
+          ),
+        ),
+      );
+    }
+    draw();
+  }
+  function quality() {
+    if (moving) {
+      moving = false;
+      R.setPixelRatio(fullRatio);
+    }
+    if (!el.clientWidth || !el.clientHeight) return;
+    if (
+      aoOff ||
+      !['render', 'walk'].includes(mode) ||
+      !R.extensions.has('EXT_color_buffer_float')
+    ) {
+      R.render(scene, active);
+      return;
+    }
+    try {
+      const width = R.domElement.width,
+        height = R.domElement.height;
+      if (!composer) {
+        composer = new EffectComposer(R);
+        composer.setPixelRatio(1);
+        pass = new RenderPass(scene, active);
+        aoPass = new GTAOPass(
+          scene,
+          active,
+          width,
+          height,
+          undefined,
+          {
+            radius: 0.36,
+            samples: mobile ? 6 : 12,
+            thickness: 0.18,
+            distanceExponent: 1.5,
+          },
+          { radius: 4, samples: 6 },
+        );
+        aoPass.blendIntensity = 0.9;
+        composer.addPass(pass);
+        composer.addPass(aoPass);
+        composer.addPass(new OutputPass());
+        fxaa = new ShaderPass(FXAAShader);
+        composer.addPass(fxaa);
+      }
+      pass.camera = aoPass.camera = active;
+      if (
+        composer.readBuffer.width !== width ||
+        composer.readBuffer.height !== height
+      )
+        composer.setSize(width, height);
+      fxaa.uniforms.resolution.value.set(1 / width, 1 / height);
+      composer.render();
+    } catch (err) {
+      console.warn('AO', err);
+      aoOff = true;
+      composer?.dispose();
+      aoPass?.dispose();
+      R.setRenderTarget(null);
+      R.render(scene, active);
+    }
+  }
   function draw() {
+    clearTimeout(settle);
     if (!raf)
       raf = requestAnimationFrame(() => {
         raf = 0;
-        R.render(scene, active);
+        paint();
+        if (moving || mode === 'render' || mode === 'walk')
+          settle = setTimeout(quality, 320);
       });
   }
   ctrl.addEventListener('change', () => {
@@ -1031,9 +697,10 @@ export function engine(el, zoomed) {
     scene.background = m === 'walk' ? texture('hills') : null;
     scene.backgroundIntensity = light ? 0.56 : 1.75;
     scene.backgroundBlurriness = 0;
-    daylight.intensity = m === 'walk' ? (light ? 0.91 : 1.71) : 2.01;
+    scene.environmentIntensity = m === 'walk' ? (light ? 0.21 : 0.51) : 1.02;
+    daylight.intensity = m === 'walk' ? (light ? 0.33 : 0.79) : 1.18;
     daylight.color.set(light && m === 'walk' ? '#ffdab5' : '#fff9f2');
-    sun.intensity = m === 'walk' ? (light ? 2.45 : 2.1) : 1.84;
+    sun.intensity = m === 'walk' ? (light ? 3.55 : 4.12) : 1.84;
     sun.position.set(b.x + (light ? 8 : -9), light ? 6 : 14, b.y + 6);
     if (m === 'walk')
       sun.position.set(b.x - 11, light ? 3.5 : 8, b.y + (light ? 5 : -5));
@@ -1167,40 +834,57 @@ export function engine(el, zoomed) {
       box(g, '#cdc3b4', len / 2, -0.092, 0, len + w.t, 0.192, w.t);
       if (h > 0.3) shade(g, len / 2, 0.008, 0, len, 0.52);
     }
+    const jobs = [];
     for (let o of f.items) {
       let g = new T.Group();
       if (
         m === 'walk' &&
-        (o.k === 'lamp' || o.k === 'kitchen' || o.k === 'lantern') &&
+        (o.k === 'pendant' ||
+          o.k === 'lamp' ||
+          o.k === 'kitchen' ||
+          o.k === 'lantern') &&
         group.children.filter((q) => q.isLight).length < 5
       ) {
         const lamp = o.k !== 'kitchen',
           glow = new T.PointLight(
             lamp ? '#ffc487' : '#ffce98',
-            (light ? 1 : 0.32) * (o.k === 'lantern' ? 1.5 : lamp ? 3 : 0.86),
+            (light ? 1 : 0.14) * (o.k === 'lantern' ? 1.5 : lamp ? 3 : 0.86),
             lamp ? 3.5 : 2.4,
-            1.55,
+            2,
           );
         const dir = (o.r * pi) / 180;
         glow.position.set(
           o.x - (lamp ? 0 : 0.46) * Math.sin(dir),
-          o.z + o.h * (lamp ? 0.9 : 0.616),
+          o.z + o.h * (o.k === 'pendant' ? -0.077 : lamp ? 0.9 : 0.616),
           o.y + (lamp ? 0 : 0.46) * Math.cos(dir),
         );
         group.add(glow);
       }
-      furnish(g, o).then(() => {
-        if (g.parent === group) {
-          R.shadowMap.needsUpdate = true;
-          if (sel === o.id) group.add(new T.BoxHelper(g, 0x3563ff));
-          draw();
-        }
-      });
+      jobs.push(
+        furnish(g, o)
+          .then(() => {
+            if (g.parent === group) {
+              R.shadowMap.needsUpdate = true;
+              if (sel === o.id) group.add(new T.BoxHelper(g, 0x3563ff));
+              draw();
+            }
+          })
+          .catch(() => {
+            if (g.parent !== group) return;
+            const msg = document.querySelector('#toast');
+            if (msg) {
+              msg.textContent =
+                'Не загружена модель «' + o.name + '». Проверьте сеть.';
+              msg.hidden = false;
+              setTimeout(() => (msg.hidden = true), 4500);
+            }
+          }),
+      );
       g.userData.id = o.id;
       g.rotation.y = (-o.r * pi) / 180;
       g.position.set(o.x, o.z, o.y);
       group.add(g);
-      if (o.k !== 'art' && o.z < 0.1) {
+      if (!['art', 'curtains', 'mirror'].includes(o.k) && o.z < 0.1) {
         let sh = new T.Group();
         sh.rotation.y = g.rotation.y;
         sh.position.set(o.x, o.k === 'rug' ? 0.005 : 0.033, o.y);
@@ -1210,6 +894,7 @@ export function engine(el, zoomed) {
       }
     }
     resize();
+    return Promise.all(jobs);
   }
   function ray(e) {
     let rect = el.getBoundingClientRect(),
@@ -1248,6 +933,7 @@ export function engine(el, zoomed) {
       ctrl.touches.ONE = v ? T.TOUCH.PAN : T.TOUCH.ROTATE;
     },
     build,
+    stats: () => ({ ...R.info.render, geometries: R.info.memory.geometries }),
     fit,
     zoom(v) {
       if (mode === 'render') {
@@ -1281,7 +967,7 @@ export function engine(el, zoomed) {
         if (!blocked(x, walk.position.z)) walk.position.x = x;
         if (!blocked(walk.position.x, z)) walk.position.z = z;
       }
-      draw();
+      motion();
     },
     look(x, y) {
       walk.rotation.y -= x * 0.005;
@@ -1290,10 +976,10 @@ export function engine(el, zoomed) {
         -1.45,
         1.45,
       );
-      draw();
+      motion();
     },
     photo() {
-      R.render(scene, active);
+      quality();
       return R.domElement.toDataURL();
     },
   };
@@ -1304,7 +990,7 @@ let previewRenderer;
 export async function inspectModel(host, o) {
   const dialog = host.closest('dialog'),
     model = new T.Group();
-  await furnish(model, o);
+  const [, env] = await Promise.all([furnish(model, o), studioLight()]);
   if (!host.isConnected || !dialog.open) return;
   const r = (previewRenderer ??= new T.WebGLRenderer({
     antialias: true,
@@ -1312,6 +998,10 @@ export async function inspectModel(host, o) {
   }));
   const s = new T.Scene(),
     camera = new T.PerspectiveCamera(29, 1, 0.005, 100);
+  s.environment = env;
+  s.environmentIntensity = 0.85;
+  r.toneMapping = T.ACESFilmicToneMapping;
+  r.toneMappingExposure = 1.02;
   const key = new T.DirectionalLight('#fff0dd', 2.45),
     fill = new T.DirectionalLight('#ffefd6', 1.25);
   key.position.set(-4, 7, 5);
@@ -1340,7 +1030,7 @@ export async function inspectModel(host, o) {
     key,
     fill,
     base,
-    new T.HemisphereLight('#fffaff', '#e9d2c0', 1.63),
+    new T.HemisphereLight('#fffaff', '#e9d2c0', 0.94),
   );
   const canvas = r.domElement;
   host.replaceChildren(canvas);

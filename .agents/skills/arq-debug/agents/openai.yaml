@@ -1,0 +1,7 @@
+interface:
+  display_name: "ARQ · Исправление ошибок"
+  short_description: "Диагностика и устранение регрессий ARQ"
+  default_prompt: "Используй $arq-debug, чтобы воспроизвести ошибку и проверить исправление."
+
+policy:
+  allow_implicit_invocation: true

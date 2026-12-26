@@ -1,0 +1,7 @@
+interface:
+  display_name: "ARQ · Разработка"
+  short_description: "Портал, редактор и структура проектов ARQ"
+  default_prompt: "Используй $arq-develop, чтобы добавить действие редактора и проверить сохранение."
+
+policy:
+  allow_implicit_invocation: true

@@ -1,0 +1,7 @@
+interface:
+  display_name: "ARQ · Сцена и мебель"
+  short_description: "Синхронизация плана, 3D и режима прогулки"
+  default_prompt: "Используй $arq-scene, чтобы проверить положение мебели и свет в прогулке."
+
+policy:
+  allow_implicit_invocation: true

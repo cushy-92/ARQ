@@ -25,12 +25,24 @@ with sync_playwright() as pw:
         page.fill('[name=password]',password)
         page.tap('#credentials .solid')
     page.fill('[name=first]','Тест')
+    button = page.locator('#credentials .solid')
+    def button_style():
+        return button.evaluate('''b => {
+          const s = getComputedStyle(b)
+          return [s.backgroundColor, s.color, s.opacity]
+        }''')
+    initial = button_style()
+    assert initial[0] != initial[1] and initial[0] != 'rgba(0, 0, 0, 0)'
     page.evaluate('remaining.readonly=3')
     submit()
     page.wait_for_selector('[role=alert]:not(:empty)')
     assert 'Хранилище' in page.inner_text('[role=alert]')
     assert page.locator('#credentials .solid').is_enabled()
-    assert page.eval_on_selector('#credentials .solid','b=>getComputedStyle(b).backgroundColor')=='rgb(34, 38, 32)'
+    assert button.is_visible()
+    page.wait_for_function('''expected => {
+      const s = getComputedStyle(document.querySelector('#credentials .solid'))
+      return [s.backgroundColor, s.color, s.opacity].every((v,i) => v === expected[i])
+    }''', arg=initial)
     page.evaluate('remaining.readonly=1')
     page.tap('[data-do=eye]')
     submit()

@@ -1,0 +1,7 @@
+interface:
+  display_name: "ARQ · Проверка"
+  short_description: "Запуск проверок ARQ в браузере через Playwright"
+  default_prompt: "Используй $arq-test, чтобы проверить сценарии изменённых модулей."
+
+policy:
+  allow_implicit_invocation: true

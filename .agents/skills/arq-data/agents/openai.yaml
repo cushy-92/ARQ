@@ -1,0 +1,7 @@
+interface:
+  display_name: "ARQ · Данные и импорт"
+  short_description: "Профили, сканы, фиды и совместимость файлов"
+  default_prompt: "Используй $arq-data, чтобы проверить перенос проекта и импорт RoomPlan."
+
+policy:
+  allow_implicit_invocation: true

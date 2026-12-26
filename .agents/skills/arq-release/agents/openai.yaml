@@ -1,0 +1,7 @@
+interface:
+  display_name: "ARQ · Выпуск"
+  short_description: "Сборка ARQ и проверка сайта на GitHub Pages"
+  default_prompt: "Используй $arq-release, чтобы проверить готовность сборки к выпуску."
+
+policy:
+  allow_implicit_invocation: true
